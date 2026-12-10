@@ -58,7 +58,10 @@ request per send.
 2. The publisher sends each queued notification with a fresh proof, retrying with
    the same bytes and the same producer key
    (`hook:{event id}:{sha256(recipient uuid)}`) until Ting confirms it stored the
-   send. An uncertain result never creates a second notification.
+   send. An uncertain result never creates a second notification. Temporary
+   failures retry within seconds, up to every 5 minutes. A refusal only someone
+   can fix (a missing opt-in or consent) retries after 5 minutes, then doubles to
+   hourly. Sends for a deleted hook stop; restoring the hook resumes them.
 3. Ting receives the compact `new_event` envelope: the provider name and a
    reference (event id, `silicon: {uuid, id}`, hook id, original sequence and
    time, and a summary with the provider and receipt time in the hook's IANA time
@@ -76,7 +79,8 @@ Hook keeps events 14 days, even if Ting keeps the reference longer.
 - **The Silicon** receives its own events. Its sends use Ting's required
   (automation) mode, which the Silicon opts into through its own app; until then
   they stay pending with `required_delivery_not_enabled`. Hook never downgrades
-  the mode.
+  the mode. Enrolment reports `required_delivery`; while it is `false`, opt in
+  with `ting subscriptions required-delivery {ting_subscription_id} --enabled true`.
 - **Carbons** with `view` (or more) on a Silicon, and its custodian, can subscribe
   to copies of its future events: `POST /api/v3/silicons/{silicon}/delivery/subscription`
   (`hook receiving subscribe`). Copies use ordinary delivery and follow the

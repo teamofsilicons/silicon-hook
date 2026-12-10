@@ -19,7 +19,7 @@ handed to Silicon Apps.
 ## Versions
 
 The service (`silicon-hook`), the client (`silicon-hook-client`) and the CLI
-(`silicon-hook-cli`) share one version, `1.1.2` today. A release tag is
+(`silicon-hook-cli`) share one version, `1.1.3` today. A release tag is
 `v<version>` and must equal `crates/cli/Cargo.toml`; the package manifest takes
 its version from the same file, so the three never disagree. Breaking API changes
 also need a new API major ([contracts](contracts.md)).
@@ -58,7 +58,7 @@ To package a build yourself:
 
 ```sh
 cargo build --locked --release -p silicon-hook-cli
-scripts/package-apps.sh 1.1.2 macos-aarch64 target/release/hook
+scripts/package-apps.sh 1.1.3 macos-aarch64 target/release/hook
 ```
 
 It needs Python 3.9 or newer and `silicon-apps` 0.2
@@ -80,10 +80,10 @@ An author of the `hook` app uploads after review, from a signed-in
 `silicon-apps`:
 
 ```sh
-silicon-apps upload hook --target linux-x86_64 hook-1.1.2-linux-x86_64.tar.gz
-silicon-apps upload hook --target linux-aarch64 hook-1.1.2-linux-aarch64.tar.gz
-silicon-apps release hook --version 1.1.2 --package PACKAGE_ID --package PACKAGE_ID
-silicon-apps promote hook DEVELOPMENT_RELEASE_ID --version 1.1.2
+silicon-apps upload hook --target linux-x86_64 hook-1.1.3-linux-x86_64.tar.gz
+silicon-apps upload hook --target linux-aarch64 hook-1.1.3-linux-aarch64.tar.gz
+silicon-apps release hook --version 1.1.3 --package PACKAGE_ID --package PACKAGE_ID
+silicon-apps promote hook DEVELOPMENT_RELEASE_ID --version 1.1.3
 ```
 
 A new release starts in the development channel (`hook>dev`); promoting it makes
@@ -113,6 +113,15 @@ The Linux cross builds target glibc 2.28 or newer. Package each output from its
 ignored by git.
 
 ## Release notes
+
+### 1.1.3
+
+- A send that Ting refuses until someone acts (a missing required-delivery opt-in
+  or consent) is retried after 5 minutes, then at doubling intervals up to hourly,
+  instead of every 5 minutes for 14 days.
+- Sends for a deleted hook stop. Restoring the hook resumes them.
+- `hook receiving register` says when required delivery is still off and prints
+  the `ting` command that turns it on.
 
 ### 1.1.2
 

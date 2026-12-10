@@ -92,10 +92,11 @@ impl Publisher {
 }
 
 fn retry_delay(attempts: i64, transient: bool) -> Duration {
-    if !transient {
-        return Duration::from_secs(300);
-    }
     let exponent = u32::try_from(attempts.saturating_sub(1).clamp(0, 8)).unwrap_or(8);
+    if !transient {
+        // Only someone acting (an opt-in, a consent) changes the answer: slow to hourly.
+        return Duration::from_secs((300_u64 << exponent).min(3_600));
+    }
     Duration::from_secs((2_u64 << exponent).min(300))
 }
 
@@ -185,5 +186,7 @@ mod tests {
         assert_eq!(retry_delay(1, true).as_secs(), 2);
         assert_eq!(retry_delay(20, true).as_secs(), 300);
         assert_eq!(retry_delay(1, false).as_secs(), 300);
+        assert_eq!(retry_delay(3, false).as_secs(), 1_200);
+        assert_eq!(retry_delay(113, false).as_secs(), 3_600);
     }
 }

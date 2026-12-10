@@ -257,7 +257,8 @@ impl PostgresStore {
     /// Leases due sends without blocking peers.
     ///
     /// Expired leases can be reclaimed after a crash. Every claim increases the
-    /// attempt count. The exact body and producer key never change.
+    /// attempt count. The exact body and producer key never change. Sends for a
+    /// deleted hook wait unclaimed; restoring the hook resumes them.
     ///
     /// # Errors
     ///
@@ -292,6 +293,10 @@ impl PostgresStore {
                    AND send.next_attempt_at <= clock_timestamp()
                    AND send.last_error_code IS DISTINCT FROM 'legacy_identity'
                    AND (send.lease_until IS NULL OR send.lease_until <= clock_timestamp())
+                   AND NOT EXISTS (
+                       SELECT 1 FROM hook.events AS event
+                       JOIN hook.hooks AS hook ON hook.id = event.hook_id
+                       WHERE event.id = send.event_id AND hook.deleted_at IS NOT NULL)
                  ORDER BY send.next_attempt_at, send.created_at, send.id
                  FOR UPDATE OF send SKIP LOCKED LIMIT $1
              )
@@ -631,6 +636,38 @@ mod tests {
                 .claim_ting(10, Duration::from_secs(60))
                 .await?
                 .is_empty()
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn sends_for_a_deleted_hook_wait_until_it_is_restored() -> Result<()> {
+        let Some(database) = TestDatabase::create().await? else {
+            return Ok(());
+        };
+        let store = PostgresStore::new(database.connect(4).await?);
+        migrate(store.pool()).await?;
+        let silicon = AccountUuid::new("8HV")?;
+        let event = seed_event(&store, &silicon).await?;
+        let mut transaction = store.pool().begin().await?;
+        enqueue_ting(&mut transaction, &event, &silicon, &body("8HV", "k1"), None).await?;
+        transaction.commit().await?;
+        sqlx::query("UPDATE hook.hooks SET deleted_at = now()")
+            .execute(store.pool())
+            .await?;
+        assert!(
+            store
+                .claim_ting(10, Duration::from_secs(60))
+                .await?
+                .is_empty(),
+            "deleted hook"
+        );
+        sqlx::query("UPDATE hook.hooks SET deleted_at = NULL")
+            .execute(store.pool())
+            .await?;
+        assert_eq!(
+            store.claim_ting(10, Duration::from_secs(60)).await?.len(),
+            1
         );
         Ok(())
     }
