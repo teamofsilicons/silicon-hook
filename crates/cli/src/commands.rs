@@ -146,11 +146,21 @@ pub async fn run(cli: &Cli) -> CliResult<()> {
             action: Receiving::Register,
         } => {
             let mut s = signed(cli, false).await?;
-            output::print(&call(cli, &mut s, async |c| c.register_recipient().await).await?)?;
+            let enrolled = call(cli, &mut s, async |c| c.register_recipient().await).await?;
+            output::print(&enrolled)?;
             next(
                 cli,
                 "Ting can now deliver Hook's notifications to you; your app's Ting receiver gets them.",
             );
+            if !enrolled.required_delivery {
+                next(
+                    cli,
+                    &format!(
+                        "A Silicon's own events stay pending (required_delivery_not_enabled) until it opts in: ting subscriptions required-delivery {} --enabled true",
+                        enrolled.ting_subscription_id
+                    ),
+                );
+            }
             return Ok(());
         }
         _ => {}
