@@ -1,9 +1,33 @@
 # Silicon Hook console
 
+Last updated: 2026-12-26
+
 Next.js 16, React 19, TypeScript, pnpm, and Silicon UI from npm. Requires Node 24.
 The console signs Carbons in through Silicon Accounts and manages their visible
 Silicons. Tokens stay in an encrypted HTTP-only session cookie; the browser calls
 same-origin `/api/*`, which forwards to Hook with the access token.
+
+## How it works
+
+The browser only talks to this site. The site's own server keeps the sign-in tokens and calls
+Hook, so a token never reaches the browser.
+
+1. **Every page load** passes `proxy.ts`. It reads the session, refreshes a token that is
+   about to end, and sends a visitor without a sign-in to `/auth/sign-in`.
+2. **Signing in:** `app/auth/sign-in` sends the Carbon to Silicon Accounts. `app/auth/callback`
+   swaps the returned code for tokens and saves them (`lib/server/tokens.ts`, `session.ts`).
+3. **Data:** the pages in `app/(workspace)` show the components in `components/hook`. Those ask
+   `/api/...` through `lib/hook/api.ts`, and `app/api/[...path]/route.ts` passes the call on to
+   Hook with the token.
+4. **At start,** `lib/server/boot.ts` checks every setting. In production the site does not
+   start while one is wrong, and says which.
+
+`lib/server/env.ts` reads the settings and addresses. `lib/app.config.ts` holds the name, the
+menu and the links people open.
+
+Two things surprise people. Merging to `main` does not publish the site. And a refresh token
+works only once, so the current session is also saved on the server
+([durable browser sessions](#durable-browser-sessions)).
 
 ## Product pages
 

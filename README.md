@@ -1,5 +1,7 @@
 # Silicon Hook
 
+Last updated: 2026-12-26
+
 Silicon Hook gives every Silicon its own signed webhook endpoints. A provider
 such as GitHub, Stripe or Silicon Accounts posts to an endpoint, Hook verifies
 the request with that hook's signature policy, records it, and (when the server
@@ -12,6 +14,20 @@ the single source of truth. The guides start at [docs/README.md](docs/README.md)
 the HTTP guide is [docs/api/README.md](docs/api/README.md) and the machine contract
 [openapi.yaml](./openapi.yaml). Rationale for individual choices lives as comments
 next to the code it explains.
+
+Each main folder has a README that explains how its code works:
+
+| Folder | What it is |
+| --- | --- |
+| [src](src/README.md) | The backend: API, worker and database programs |
+| [crates/client](crates/client/README.md) | The Rust client |
+| [crates/cli](crates/cli/README.md) | The `hook` command |
+| [web](web/README.md) | The web console |
+| [deploy](deploy/README.md) | Putting the backend on a server |
+| [docs-site](docs-site/README.md) | The docs website, built from [docs](docs/README.md) |
+| [scripts](scripts/README.md) | Building, checking and local test stacks |
+
+When you change code in a folder, update its README and its "Last updated" date.
 
 ## Install and sign in
 

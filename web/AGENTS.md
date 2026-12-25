@@ -16,3 +16,4 @@ docs in `node_modules/next/dist/docs/` before relying on memory.
   Silicon UI's `Button`; use `ButtonLink`. Every page respects reduced motion and works at 320 px wide.
 - Before finishing: `pnpm typecheck && pnpm lint && pnpm test && pnpm build`, and `pnpm test:e2e` against the local
   Accounts stack.
+- When you change code in a folder, update its README and its Last updated date.
