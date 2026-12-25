@@ -1,0 +1,9 @@
+api.hook.teamofsilicons.com {
+    reverse_proxy 127.0.0.1:8081 {
+        header_up X-Forwarded-For {client_ip}
+    }
+}
+backend.hook.teamofsilicons.com {
+    header Strict-Transport-Security "max-age=31536000"
+    respond "This legacy Hook endpoint is retired. Use the Silicon Accounts API at https://api.hook.teamofsilicons.com." 410
+}

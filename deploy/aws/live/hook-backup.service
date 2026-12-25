@@ -1,0 +1,6 @@
+[Unit]
+Description=Back up the Hook database
+After=postgresql.service network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hook-backup

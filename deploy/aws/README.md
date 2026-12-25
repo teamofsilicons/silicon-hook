@@ -4,6 +4,10 @@ The API and worker run as [native systemd releases](../native/README.md); use th
 procedure for every backend release. This folder describes the host itself and how
 to rebuild it.
 
+> **Hook moved on 2026-12-25.** It now runs on a server it shares with other apps:
+> see [live](live/README.md). The dedicated server described on this page no longer
+> exists, so its size, address and setup steps are history.
+
 One dedicated ARM64 EC2 `t4g.micro` runs Caddy, the Hook API, the retention worker
 and PostgreSQL 16. No load balancer is attached. Only TCP 80 and 443 are public;
 administration uses Systems Manager. The database and API listen on loopback. The
@@ -13,8 +17,7 @@ of it runs on this host.
 
 - AWS profile: `silicon-production`, account `234951665042`, region `us-east-1`.
 - Stack: `silicon-hook-standalone` ([template](standalone.yaml)).
-- Server: `i-04398b332e0a3c1b7`. Its public address is the `api.hook` A record
-  (`44.195.188.55` on 2026-12-26).
+- Server until 2026-12-25: `i-04398b332e0a3c1b7`.
 - API and provider ingress: `https://api.hook.teamofsilicons.com`. The old
   `https://backend.hook.teamofsilicons.com` answers 410.
 - Web console: `https://hook.teamofsilicons.com`, Vercel project `silicon-hook-frontend`.
