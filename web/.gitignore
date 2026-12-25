@@ -27,3 +27,7 @@ npm-debug.log*
 
 # Reproducible visual verification artifacts
 /screens/
+
+.dev/
+
+/.vercel/
