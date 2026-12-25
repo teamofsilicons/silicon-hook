@@ -2,7 +2,8 @@
 //! crates Hook verifies with. They keep a crate upgrade from changing which
 //! signatures and keys Hook accepts.
 //!
-//! The private keys were thrown away; only public keys and signatures are here.
+//! The private keys were thrown away; only public keys, signatures and a made-up
+//! HMAC secret are here.
 
 use std::net::{IpAddr, Ipv4Addr};
 
@@ -137,7 +138,7 @@ fn outcome(
         signature: Expression::parse(r#"request.headers["x-signature"]"#)?,
         signature_encoding: SignatureEncoding::Base64,
         secret_encoding: SecretEncoding::Utf8,
-        public_key: Some(key.to_owned()),
+        public_key: algorithm.is_asymmetric().then(|| key.to_owned()),
     };
     let request = CapturedRequest::new(CapturedRequestParts {
         method: "POST".to_owned(),
@@ -151,7 +152,9 @@ fn outcome(
         id: "018eb4ce-e57a-7d2c-8f9f-a35928ef91e1",
         url: "https://hook.example.test/silicon/si:cos/A1B2C3",
     };
-    Ok(verify(&config, &request, hook, &config.material(None)?))
+    let secret = algorithm.uses_secret().then_some(key);
+    let material = config.material(secret)?;
+    Ok(verify(&config, &request, hook, &material))
 }
 
 #[test]
@@ -199,6 +202,35 @@ fn openssl_signatures_verify_and_tampered_bodies_do_not() -> TestResult {
         assert_eq!(
             outcome(algorithm, key, signature, BODY)?,
             VerificationOutcome::Rejected(RejectionReason::SignatureMismatch)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn openssl_hmac_tags_verify_and_tampered_bodies_do_not() -> TestResult {
+    use SignatureAlgorithm::{HmacSha1, HmacSha256, HmacSha384, HmacSha512};
+    for (algorithm, tag) in [
+        (HmacSha1, "ICCoTZOg+YkH97lVyngaJeilf0k="),
+        (HmacSha256, "6hDx8yKdfjGB/jA/bejoQLbXoVKn1i3GY1ZMah8c3Os="),
+        (
+            HmacSha384,
+            "TXUShZpha4nQ2vnXIWCo+CislGrzjEGUqjfqiamEO5lYPPzM2yNYi0SkYWs99ViZ",
+        ),
+        (
+            HmacSha512,
+            "ivN/viRHKXpNmB8HMSXur2Opf3wkeyxl4q3WfUMcKZVgE6hP/XxDfMwBDJ70LoQA9hQbtUHGcUP/amekQSm3pA==",
+        ),
+    ] {
+        assert_eq!(
+            outcome(algorithm, "openssl-vector-secret", tag, BODY)?,
+            VerificationOutcome::Verified,
+            "{algorithm}"
+        );
+        assert_eq!(
+            outcome(algorithm, "openssl-vector-secret", tag, b"{}")?,
+            VerificationOutcome::Rejected(RejectionReason::SignatureMismatch),
+            "{algorithm} over another body"
         );
     }
     Ok(())
