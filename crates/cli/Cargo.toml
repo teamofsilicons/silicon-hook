@@ -6,6 +6,8 @@ rust-version = "1.98"
 description = "The hook CLI: manage a Silicon's signed provider webhooks, signed in with Silicon Accounts"
 license = "Apache-2.0"
 readme = "../../docs/cli/README.md"
+# The folder README is for this repository; crates.io shows the guide above.
+exclude = ["/README.md"]
 repository = "https://github.com/teamofsilicons/silicon-hook"
 keywords = ["webhooks", "silicon", "hook", "cli"]
 categories = ["command-line-utilities"]
