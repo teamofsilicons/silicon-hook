@@ -296,7 +296,8 @@ async fn sign_outs_end_sessions_except_the_ones_hook_revoked_itself() -> Result<
     let later = accounts::now() + 2;
     let fresh = api.accounts.sign(
         &json!({"iss": api.accounts.url, "sub": "CBob2", "aud": "hook",
-        "exp": later + 600, "iat": later, "kind": "carbon", "id": "c:bob"}),
+        "exp": later + 600, "iat": later, "kind": "carbon", "id": "c:bob",
+        "mid": "hook:CBob2", "fid": "f-CBob2"}),
     );
     assert_eq!(
         status_of(&api, &fresh).await?.0,
@@ -337,7 +338,8 @@ async fn a_token_from_the_sign_out_second_is_settled_by_silicon_accounts() -> Re
     let token = |iat: i64, lifetime: i64| {
         api.accounts.sign(
             &json!({"iss": api.accounts.url, "sub": "CBob2", "aud": "hook",
-            "exp": iat + lifetime, "iat": iat, "kind": "carbon", "id": "c:bob"}),
+            "exp": iat + lifetime, "iat": iat, "kind": "carbon", "id": "c:bob",
+            "mid": "hook:CBob2", "fid": "f-CBob2"}),
         )
     };
 

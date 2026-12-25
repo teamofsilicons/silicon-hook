@@ -409,7 +409,7 @@ mod tests {
         };
         let now = test_accounts::now();
         let base = json!({"iss": api.accounts.url, "sub": "8HV", "aud": "hook", "exp": now + 600,
-            "iat": now, "kind": "silicon", "id": "si:cos"});
+            "iat": now, "kind": "silicon", "id": "si:cos", "mid": "hook:8HV", "fid": "f-8HV"});
         let with = |field: &str, value: Value| {
             let mut claims = base.clone();
             claims[field] = value;
@@ -423,6 +423,9 @@ mod tests {
                 "token_wrong_issuer",
             ),
             (with("exp", json!(now - 3_600)), "token_expired"),
+            // An OIDC ID token is signed by the same key but carries neither.
+            (with("fid", Value::Null), "token_missing_claim"),
+            (with("mid", Value::Null), "token_missing_claim"),
             (
                 test_accounts::sign_with(&other_key, "unknown-kid", &base),
                 "token_unknown_key",
@@ -467,7 +470,7 @@ mod tests {
             &rotated,
             "rotated",
             &json!({"iss": api.accounts.url, "sub": "8HV", "aud": "hook", "exp": now + 600,
-                "iat": now, "kind": "silicon", "id": "si:cos"}),
+                "iat": now, "kind": "silicon", "id": "si:cos", "mid": "hook:8HV", "fid": "f-8HV"}),
         );
         // The cached set predates the key; the first unknown kid refetches.
         let (status, _, body) = call(&api, get("/api/v3/auth/status", Some(&token))?).await?;
