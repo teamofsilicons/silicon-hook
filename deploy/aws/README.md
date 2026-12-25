@@ -5,13 +5,13 @@ Use that release procedure for backend updates. The Docker installation steps
 below describe the original host setup and retained supporting services.
 
 The frontend is a static SolidJS build on Vercel. One dedicated ARM64 EC2
-`t4g.small` runs Caddy, Hook API, retention worker, Node browser gateway, and
+`t4g.micro` runs Caddy, Hook API, retention worker, Node browser gateway, and
 PostgreSQL 16. No load balancer is attached. Only TCP 80 and 443 are public;
 administration uses Systems Manager. Database/API/gateway listeners use loopback.
 
 - AWS profile: `silicon-production`, account `234951665042`, region `us-east-1`.
 - Stack: `silicon-hook-standalone` ([template](standalone.yaml)).
-- Server: `i-04398b332e0a3c1b7`, public address `44.201.25.46`.
+- Server: `i-04398b332e0a3c1b7`, public address `44.214.180.219`.
 - API/gateway: `https://backend.hook.teamofsilicons.com`.
 - Frontend: `https://hook.teamofsilicons.com`, Vercel project `silicon-hook-frontend`.
 - Private artifacts/backups: `silicon-hook-standalone-artifacts-lxpfsbc0jpuk`.
@@ -19,7 +19,7 @@ administration uses Systems Manager. Database/API/gateway listeners use loopback
 The account's regional Elastic IP allocation is full; all allocations were in
 use and a quota-increase request already existed. The instance currently uses
 its automatically assigned public IPv4. Reboots preserve it; stop/start or
-replacement can change it. Update only Namecheap's `backend.hook` A record after
+replacement can change it. Update both Namecheap A records, `backend.hook` and `api.hook`, after
 such a change. Add a dedicated Elastic IP when quota is available.
 
 ## Runtime and data
