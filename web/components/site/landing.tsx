@@ -2,6 +2,7 @@
  * The landing page, built like Silicon Accounts' own: a centred headline over the pixel lake with two requests in front
  * of it, then what Hook does for Carbons, for Silicons, and where to read more. Server-rendered, no client code.
  */
+import { preload } from "react-dom";
 import { ArrowRight, Blocks, BookOpen, Braces, Check, CircleCheck, Copy, KeyRound, Send, ShieldAlert, ShieldCheck, TerminalSquare, Webhook } from "lucide-react";
 import { ButtonLink } from "@teamofsilicons/silicon-ui/button-link";
 import { appConfig } from "@/lib/app.config";
@@ -41,6 +42,8 @@ const Points = ({ items }: { items: FeatureCopy[] }) => items.map(({ title, text
 ));
 
 export function Landing({ signedIn }: { signedIn: boolean }) {
+  // The stylesheet paints it, so without this the page's largest picture would only start loading after the stylesheet.
+  preload("/lake.webp", { as: "image", fetchPriority: "high" });
   const { headline, lede, forCarbons, forSilicons } = appConfig.landing;
   const [first, second] = headline.split("\n");
   return (
