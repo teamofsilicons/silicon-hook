@@ -1,0 +1,84 @@
+.hero { position: relative; isolation: isolate; overflow: hidden; padding: clamp(var(--space-12), 6vw, var(--space-20)) var(--gutter) clamp(var(--space-16), 7vw, var(--space-24)); background: var(--surface); }
+.hero::before { position: absolute; z-index: -1; inset: auto 0 0; height: clamp(22rem, 33vw, 34rem); background: url("/lake.webp") center bottom / 100% 100% no-repeat; content: ""; image-rendering: pixelated; }
+.copy { display: grid; justify-items: center; gap: var(--space-5); text-align: center; }
+.copy h1 { max-width: 15em; font: var(--display); font-size: clamp(2.375rem, 5.3vw, 4.5rem); line-height: 1.05; letter-spacing: -.038em; }
+.copy h1 > span { display: block; color: var(--accent-ink); }
+.copy > p { max-width: 32em; color: var(--text-secondary); font-size: clamp(var(--text-base), 1.45vw, var(--text-xl)); line-height: 1.5; text-wrap: balance; }
+.tag { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface); color: var(--text-secondary); font: var(--label); text-decoration: none; }
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-group); margin-top: var(--space-2); }
+.actions [data-variant="primary"] { background: var(--accent); color: var(--accent-foreground); }
+.actions [data-variant="primary"]:hover { background: var(--accent-ink); }
+
+.scene { display: flex; justify-content: center; gap: clamp(var(--space-3), 2vw, var(--space-8)); margin-top: clamp(var(--space-12), 5vw, var(--space-20)); }
+.pass { width: min(17.5rem, 45%); padding: var(--space-4) var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-surface); background: var(--surface); box-shadow: var(--shadow-floating), 0 4px 0 var(--border); transform: rotate(-6deg); }
+.pass + .pass { transform: rotate(6deg); }
+.passHead, .passBody, .passFoot { display: flex; align-items: center; gap: var(--space-2); }
+.passHead { color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); letter-spacing: .08em; text-transform: uppercase; }
+.serial { width: 3.5rem; height: var(--space-4); margin-left: auto; background: repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 3px, currentColor 3px 5px, transparent 5px 7px, currentColor 7px 8px, transparent 8px 9px); opacity: .6; }
+.passBody { gap: var(--space-4); margin-block: var(--space-5); }
+.passBody > span { display: grid; width: 54px; height: 54px; flex: none; place-items: center; border-radius: var(--radius-panel); background: color-mix(in oklab, var(--success) 14%, var(--surface)); color: var(--success); }
+.pass[data-ok="false"] .passBody > span { background: color-mix(in oklab, var(--warning) 18%, var(--surface)); color: var(--warning); }
+.passBody strong { display: block; font: var(--h1); letter-spacing: var(--h1-tracking); }
+.passBody code { color: var(--text-secondary); }
+.passFoot { justify-content: space-between; padding-top: var(--space-3); border-top: 1px dashed var(--border); font: var(--small); }
+
+.band { padding-block: var(--space-20); }
+.grey { background: var(--canvas); }
+.band h2 { scroll-margin-top: var(--space-24); }
+.duo, .guides { display: grid; max-width: calc(var(--page-max) + 2 * var(--gutter)); gap: var(--space-12); margin-inline: auto; padding-inline: var(--gutter); }
+.duo { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; }
+.words { display: grid; gap: var(--space-8); }
+.head { display: grid; gap: var(--space-3); }
+.head > p { color: var(--accent-ink); font: var(--label); letter-spacing: var(--label-tracking); }
+.head h2 { font: var(--display); font-size: var(--text-3xl); letter-spacing: var(--display-tracking); }
+.point { display: grid; grid-template-columns: auto 1fr; gap: var(--space-1) var(--space-3); }
+.point svg { margin-top: var(--space-1); color: var(--accent-ink); }
+.point h3 { font: var(--h3); letter-spacing: var(--h3-tracking); }
+.point p { grid-column: 2; color: var(--text-secondary); font: var(--small); line-height: var(--leading-read); letter-spacing: var(--small-tracking); }
+
+.stage { display: grid; justify-items: center; padding: var(--space-16) var(--space-6); border-radius: var(--radius-surface); background: radial-gradient(var(--border) .8px, transparent 1px) 0 0 / 12px 12px, var(--canvas); }
+.window, .terminal { width: 100%; overflow: hidden; border-radius: var(--radius-container); }
+.window { max-width: 25rem; border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow-floating); }
+.chrome { display: flex; min-height: 2.25rem; align-items: center; gap: var(--space-tight); padding: var(--space-tight) var(--space-inset); border-bottom: 1px solid var(--border-subtle); background: var(--canvas); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); }
+.chrome i { width: .5rem; height: .5rem; border-radius: var(--radius-pill); background: var(--border-strong); }
+.chrome span { margin-inline: var(--space-2) auto; }
+.request { display: flex; align-items: center; gap: var(--space-group); padding: var(--space-group) var(--space-inset); }
+.request + .request { border-top: 1px solid var(--border-subtle); }
+.request > span { display: grid; width: 2rem; height: 2rem; flex: none; place-items: center; border-radius: var(--radius-control); background: color-mix(in oklab, var(--success) 12%, var(--surface)); color: var(--success); }
+.request[data-ok="false"] > span { background: color-mix(in oklab, var(--warning) 14%, var(--surface)); color: var(--warning); }
+.request > div { display: grid; min-width: 0; flex: 1; }
+.request strong { font: var(--label); }
+.request small, .request time { color: var(--text-secondary); font: var(--small); }
+
+.terminal { background: var(--primary); box-shadow: var(--shadow-showcase); color: var(--primary-foreground); }
+.terminal .chrome { border-color: color-mix(in oklab, var(--primary-foreground) 12%, transparent); background: color-mix(in oklab, var(--primary-foreground) 5%, var(--primary)); color: color-mix(in oklab, var(--primary-foreground) 72%, transparent); }
+.terminal .chrome i { background: color-mix(in oklab, var(--primary-foreground) 24%, transparent); }
+.terminal button { display: grid; width: 1.75rem; height: 1.75rem; padding: 0; place-items: center; border: 0; border-radius: var(--radius-control); background: none; color: inherit; cursor: pointer; }
+.terminal button:hover, .terminal button:focus-visible { background: color-mix(in oklab, var(--primary-foreground) 14%, transparent); color: var(--primary-foreground); }
+.terminal button:not([data-state="copied"]) > :last-child, .terminal button[data-state="copied"] > :first-child { display: none; }
+.terminal pre { margin: 0; padding: var(--space-5); overflow-x: auto; font-size: var(--text-xs); line-height: 1.9; }
+.terminal pre code { font-size: inherit; }
+.terminal pre code > span { opacity: .6; user-select: none; }
+.terminal pre:focus-visible, .terminal button:focus-visible { outline: 2px solid var(--glow, var(--accent)); outline-offset: -2px; }
+
+.guides a { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--space-5); padding-block: var(--space-6); border-top: 1px solid var(--border); color: var(--foreground); text-decoration: none; }
+.guides a:hover { color: var(--accent-ink); }
+.guides a > svg:first-child { color: var(--accent-ink); }
+.guides h3 { font: var(--h2); font-size: var(--text-xl); letter-spacing: var(--h2-tracking); }
+.guides a p { margin-top: var(--space-1); color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); }
+
+@media (max-width: 860px) {
+  .band { padding-block: var(--space-12); }
+  .duo { grid-template-columns: minmax(0, 1fr); gap: var(--space-8); }
+  .grey .words { order: -1; }
+  .stage { padding: var(--space-8) var(--space-3); }
+}
+@media (max-width: 720px) {
+  .hero::before { height: 21rem; }
+  .pass { padding: var(--space-3); transform: rotate(-4deg); }
+  .pass + .pass { transform: rotate(4deg); }
+  .serial { width: 1.75rem; }
+  .passBody { flex-direction: column; gap: var(--space-2); margin-block: var(--space-3); text-align: center; }
+  .passBody strong { font-size: var(--text-lg); }
+  .passBody code, .passFoot { font-size: var(--text-xs); }
+}

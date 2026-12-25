@@ -1,2 +1,8 @@
 import { SettingsPage } from "@/components/hook/settings";
-export default SettingsPage;
+import { requireSession } from "@/lib/server/rsc";
+import { accountsOrigin } from "@/lib/server/site";
+
+export default async function Page() {
+  const { account } = await requireSession();
+  return <SettingsPage account={account} accountsUrl={accountsOrigin()} />;
+}

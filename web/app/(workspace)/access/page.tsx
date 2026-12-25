@@ -1,2 +1,1 @@
-import { AccessPage } from "@/components/hook/access";
-export default AccessPage;
+export { AccessPage as default } from "@/components/hook/access";

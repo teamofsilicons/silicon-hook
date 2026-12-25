@@ -68,12 +68,6 @@ const nextConfig: NextConfig = {
   experimental: {
     ...(distDir === ".next" ? {} : { turbopackFileSystemCacheForBuild: false }),
   },
-  async headers() {
-    return [
-      // The font files never change in place (a new cut gets a new name).
-      { source: "/fonts/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
-    ];
-  },
 };
 
 export default nextConfig;

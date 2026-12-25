@@ -1,21 +1,20 @@
-import { Activity, Bot, BookOpen, History, Radio, Settings2, ShieldCheck, TerminalSquare, Webhook } from "lucide-react";
+import { BookOpen, History, KeyRound, Radio, Send, Settings2, ShieldAlert, ShieldCheck, TerminalSquare, Webhook } from "lucide-react";
 import type { AppConfig } from "./app-config.types";
 export const appConfig: AppConfig = {
   appId: "hook", name: "Hook", brandPrefix: "Silicon",
   tagline: "Every webhook, understood.",
   description: "Give your Silicons verified webhook endpoints. Inspect requests, understand blocked signatures, and follow every delivery from one calm workspace.",
-  mark: { paths: ["M6 12a4 4 0 1 1 4-4", "M10 8h4", "M18 12a4 4 0 1 1-4 4", "M14 16H6", "M6 12v4", "M18 8v4"] },
   cli: { command: "hook" }, home: "/hooks",
   nav: [
     { href: "/hooks", label: "Hooks", icon: Webhook },
     { href: "/history", label: "History", icon: History },
-    { href: "/blocked", label: "Blocked requests", icon: ShieldCheck },
-    { href: "/deliveries", label: "Deliveries", icon: Activity },
+    { href: "/blocked", label: "Blocked requests", icon: ShieldAlert },
+    { href: "/deliveries", label: "Deliveries", icon: Send },
     { href: "/live", label: "Live stream", icon: Radio },
-    { href: "/access", label: "Access", icon: Bot },
+    { href: "/access", label: "Access", icon: KeyRound },
     { href: "/settings", label: "Settings", icon: Settings2 },
   ],
-  links: { docs: "https://docs.hook.teamofsilicons.com", store: "https://apps.teamofsilicons.com/apps/hook" },
+  links: { docs: "https://docs.hook.teamofsilicons.com", store: "https://apps.teamofsilicons.com/apps/hook", source: "https://github.com/teamofsilicons/silicon-hook" },
   signIn: { scopes: [] },
   api: { forwardHeaders: [], exposeHeaders: ["x-hook-api-version"], telemetryOptOut: "x-hook-telemetry" },
   landing: {

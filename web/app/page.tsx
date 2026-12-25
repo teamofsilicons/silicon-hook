@@ -1,13 +1,11 @@
 /**
- * /: the app's public landing page (components/landing). A signed-in browser never sees it: proxy.ts sends it on to the
- * workspace (appConfig.home). Server-rendered; its only script is the theme switch and the copy buttons.
+ * /: the app's public landing page (components/site). A signed-in browser never sees it: proxy.ts sends it on to the
+ * workspace (appConfig.home). Server-rendered; its only script is the copy button and the phone menu's closing.
  */
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { LandingPage } from "@/components/landing/landing-page";
-import { Enhancer } from "@/components/site/enhancer";
-import { SiteFooter } from "@/components/site/site-footer";
-import { SiteHeader } from "@/components/site/site-header";
+import { SiteFrame } from "@/components/site/frame";
+import { Landing } from "@/components/site/landing";
 import { appConfig } from "@/lib/app.config";
 import { getSession } from "@/lib/server/rsc";
 import { publicOrigin } from "@/lib/server/site";
@@ -41,12 +39,7 @@ export default async function Page() {
   };
   return (
     <>
-      <SiteHeader path="/" signedIn={session !== null} />
-      <main id="main" tabIndex={-1}>
-        <LandingPage signedIn={session !== null} />
-      </main>
-      <SiteFooter />
-      <Enhancer />
+      <SiteFrame signedIn={session !== null}><Landing signedIn={session !== null} /></SiteFrame>
       <script type="application/ld+json" nonce={requestHeaders.get("x-nonce") ?? undefined} dangerouslySetInnerHTML={{ __html: JSON.stringify(graph).replace(/</g, "\\u003c") }} />
     </>
   );

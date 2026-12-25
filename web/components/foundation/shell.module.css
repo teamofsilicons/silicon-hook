@@ -1,0 +1,10 @@
+/* What Hook adds to Silicon UI's AppShell: the wordmark and the page wrapper inside the page transition. The padding,
+   taken back by the negative margin, gives keyboard focus a soft fill to show in. */
+.brand { display: inline-flex; min-width: 0; align-items: center; gap: var(--space-related); margin: calc(var(--space-related) * -1); padding: var(--space-related); border-radius: var(--radius-container); color: var(--foreground); font: var(--body); font-weight: var(--weight-medium); letter-spacing: var(--body-tracking); text-decoration: none; }
+.brand:hover { color: var(--foreground); }
+.brand:focus-visible { outline: none; background: var(--surface-muted); }
+.brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brand b { color: var(--text-muted); }
+.nav svg { width: 18px; height: 18px; }
+.nav a { font-size: var(--text-base); }
+.page { display: flex; min-width: 0; flex: 1; flex-direction: column; }

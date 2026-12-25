@@ -1,2 +1,1 @@
-import { HooksPage } from "@/components/hook/hooks";
-export default HooksPage;
+export { HooksPage as default } from "@/components/hook/hooks";

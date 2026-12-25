@@ -27,8 +27,8 @@ Then, in `web/`:
   4180, hook 4200, extend 4220, mcport 4240). Keep every dependency pin as it is.
 - `playwright.config.ts`: the same port as the default of `E2E_PORT`, and the app's service in place of the stub
   (step 6).
-- Keep `components/silicon-ui/`, `vendor/silicon-ui/` and the historical `vendor/uiarc/` MIT attribution, `styles/`, `public/fonts/`,
-  `assets/og/` and their licence files exactly as they are.
+- Keep the historical `vendor/uiarc/` MIT attribution, `styles/`, `assets/fonts/`, `assets/og/` and their licence files
+  exactly as they are.
 
 Check: `pnpm typecheck && pnpm lint && pnpm test` pass before you change anything else.
 
@@ -155,9 +155,9 @@ The browser calls `/api/<the service's own path>`; the kit forwards it to `APP_A
 
 ## 8. Add Silicon UI components
 
-Use the official registry at `https://ui.teamofsilicons.com/r/{name}.json`, configured as `@silicon-ui` in `components.json`. Components live in `components/silicon-ui/`; read their documentation on `ui.teamofsilicons.com`, including foundation and motion dependencies. Record the source URL and hash in `silicon-ui-registry.json`.
-
-Preserve app-owned layout compatibility tokens in `styles/tokens.css` and the documented keyboard confirmation correction. Review updates before replacing local files. Keep the historical MIT notice for derived application shell styles, plus current upstream attribution.
+Import them from the npm package `@teamofsilicons/silicon-ui` (one entry per component, such as
+`@teamofsilicons/silicon-ui/dialog`), pinned in `package.json`. Their documentation is on `ui.teamofsilicons.com`. Load a
+dialog with `next/dynamic` when the page can be read without it.
 
 ## 9. Copy rules (D9)
 
@@ -176,24 +176,7 @@ Everything a Carbon or Silicon reads: pages, buttons, errors, toasts, `llms.txt`
 
 ## 10. Design rules
 
-[DESIGN.md](DESIGN.md) is the full system. In short:
-
-- **Type**: BDO Grotesk 600 for page titles (`clamp(2.25rem, 4.8vw, 3.25rem)`, −0.025em), section titles at 1.125rem 500
-  in the text face, body 1rem/1.4, secondary text 0.875rem, labels 0.75rem. Tabular figures for numbers that line up.
-- **Spacing**: the 4 px scale (`--space-1` … `--space-24`); 32 to 48 px between sections, 16 to 24 px inside surfaces,
-  `--gutter` at the page edge. One `Page` per page.
-- **Squircles**: every rounded surface carries `data-sq` and `--sq-r` (`--radius-control` 18 px for controls,
-  `--radius-panel` 26 px for groups, `--radius-surface` 34 px for page surfaces, `--radius-pill` for chips); never set
-  `border-radius` on a squircled element.
-- **Colour**: tokens only (`--background`, `--surface`, `--foreground`, `--text-secondary`, `--text-muted`, `--border`,
-  `--accent`, `--accent-ink`, `--primary`, `--success`, `--warning`, `--danger`). Brand blue fills only where you act;
-  cards rest on a border, not a shadow; shadows only on floating layers. Every text colour pair is 4.5:1 or more in both
-  themes.
-- **Density**: controls 36/44/50 px (`--control-height-sm/md/lg`), table rows about 52 px, settings rows 64 px; one
-  primary action per surface.
-- **Motion**: Silicon UI's tokens (`--duration-*`, `--ease-*`, `motionTokens.spring.*`); things glide and morph rather than
-  pop; everything respects reduced motion (the providers set Motion's `reducedMotion: "user"`; CSS transitions sit in
-  `@media (prefers-reduced-motion: no-preference)` or are switched off under `reduce`).
+Follow [DESIGN.md](DESIGN.md): Silicon Accounts' look, through Silicon UI's components and tokens.
 
 ## 11. Tests
 

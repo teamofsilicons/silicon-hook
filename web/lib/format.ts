@@ -39,6 +39,15 @@ export function formatTime(value: string | number | Date | null | undefined, tim
   return new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit", second: seconds ? "2-digit" : undefined, hourCycle: "h23", timeZone }).format(date);
 }
 
+/** "Today", "Yesterday", "Tuesday, November 10", with the year once it is not this one. A set time zone never says Today. */
+export function formatDay(value: string, timeZone?: string, now = new Date()): string {
+  const date = new Date(value);
+  const same = (other: Date) => date.toDateString() === other.toDateString();
+  if (!timeZone && same(now)) return "Today";
+  if (!timeZone && same(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return "Yesterday";
+  return new Intl.DateTimeFormat(LOCALE, { weekday: "long", month: "long", day: "numeric", year: date.getFullYear() === now.getFullYear() ? undefined : "numeric", timeZone }).format(date);
+}
+
 const UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
   ["year", 365 * 24 * 3600],
   ["month", 30 * 24 * 3600],

@@ -1,6 +1,6 @@
 # Silicon Hook console
 
-Next.js 16, React 19, TypeScript, pnpm, and vendored Silicon UI. Requires Node 24.
+Next.js 16, React 19, TypeScript, pnpm, and Silicon UI from npm. Requires Node 24.
 The console signs Carbons in through Silicon Accounts and manages their visible
 Silicons. Tokens stay in an encrypted HTTP-only session cookie; the browser calls
 same-origin `/api/*`, which forwards to Hook with the access token.
@@ -10,13 +10,14 @@ same-origin `/api/*`, which forwards to Hook with the access token.
 - Hooks: create and edit signature rules, bring a secret or public key, enable and
   disable in bulk, rotate secrets and endpoints, delete and restore within 45 days,
   and set up Accounts event ingress. New secrets appear once, with copy/download.
-- History and Blocked requests: filter by hook, paginate, inspect raw bodies and
-  ordered headers, and export JSON. Provider filtering applies to the current page.
+- History and Blocked requests: filter by hook, load older requests 50 at a time, inspect
+  raw bodies and ordered headers, and export JSON. The provider filter and the export cover
+  the requests loaded so far.
 - Deliveries: inspect publication status, receipt and attempts, and manage observer
   delivery enrollment and subscriptions. Live stream observes without acknowledging.
 - Access: named view grants, leave/revoke, and allow-lists. Management controls appear
   only for the Silicon or its custodian; authorization is also enforced by the API.
-- Settings: theme, telemetry preference, CLI installation, API diagnostics and sign-out.
+- Settings: the account, CLI installation, documentation, service version and sign-out.
 
 ## Local development
 
@@ -96,5 +97,5 @@ sign in again. Switching the frontend alone does not migrate the backend identit
 inventory or the fleet's consumers. See `../docs/deployment.md` and
 `../docs/migration/` for the coordinated cutover and rollback evidence.
 
-Current component provenance and historical license notices remain in `vendor/`; `DESIGN.md` documents the shared
-visual system. `ADOPTING.md` is the original kit maintainer reference.
+`DESIGN.md` says how the console looks and why. `ADOPTING.md` is the original kit maintainer reference. The MIT notice
+for styles derived from the former kit stays in `vendor/`; the licence of the Allo font is `assets/fonts/allo/OFL.txt`.

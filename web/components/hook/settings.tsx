@@ -1,18 +1,56 @@
 "use client";
-import { useState } from "react";
+
+/** /settings: the signed-in account, Hook on the command line, and what the service says about itself. */
 import { useQuery } from "@tanstack/react-query";
-import { ApiError } from "@/lib/errors";
-import { api } from "@/lib/client/api";
-import { useSessionView, useSignOut } from "@/lib/client/session";
+import { BookOpen, Store } from "lucide-react";
+import { Button } from "@teamofsilicons/silicon-ui/button";
+import { ButtonLink } from "@teamofsilicons/silicon-ui/button-link";
+import { CopyButton } from "@teamofsilicons/silicon-ui/copy-button";
+import { PageBar } from "@teamofsilicons/silicon-ui/page-bar";
+import { ErrorAlert } from "@/components/foundation/error-alert";
+import { Page, Row, Rows, RowsSkeleton, Section, Tile } from "@/components/foundation/rows";
+import type { SessionAccount } from "@/lib/account";
 import { appConfig } from "@/lib/app.config";
-import { Page, PageHeader, Section, SettingsGroup, SettingsRow, Surface } from "@/components/foundation/layout/layout";
-import { ErrorAlert } from "@/components/foundation/feedback/error-alert";
-import { Button } from "@/components/silicon-ui/button/button";
-import { Copy } from "./common";
-export function SettingsPage() {
-  const session = useSessionView();
+import { api } from "@/lib/client/api";
+import { useSignOut } from "@/lib/client/session";
+import { words } from "@/lib/hook/api";
+import { notifyError } from "@/lib/notify";
+
+const COMMANDS = [["Install or update", "silicon-apps install hook"], ["Sign in", "hook login"]] as const;
+
+export function SettingsPage({ account, accountsUrl }: { account: SessionAccount; accountsUrl: string }) {
   const { signOut, pending } = useSignOut();
-  const [signOutError, setSignOutError] = useState<ApiError | null>(null);
-  const health = useQuery({ queryKey: ["service-diagnostics"], queryFn: () => api.get<Record<string, unknown>>("/api/v3/version") });
-  return <Page width="reading"><PageHeader title="Settings" description="Your account and service details." /><div className="hook-stack">{signOutError && <ErrorAlert error={signOutError} />}<Section title="Your account"><SettingsGroup><SettingsRow label={session.account?.id || "Signed in with Silicon Accounts"} description="Profile and sign-in methods are managed in Silicon Accounts."><Button variant="secondary" loading={pending} onClick={() => { void signOut().catch(error => setSignOutError(error instanceof ApiError ? error : new ApiError({status: 0, code: "sign_out_failed", message: String(error)}))); }}>Sign out</Button></SettingsRow></SettingsGroup></Section><Section title="Use Hook from your terminal" description="Install and update through Silicon Apps."><Surface className="hook-stack"><Copy value="silicon-apps install hook" /><Copy value="hook login" /><div className="hook-actions"><a href={appConfig.links.store} target="_blank" rel="noreferrer">Open in Silicon Apps ↗</a><a href={appConfig.links.docs} target="_blank" rel="noreferrer">Read the documentation ↗</a></div></Surface></Section><Section title="Service diagnostics" actions={<Button size="sm" variant="secondary" onClick={() => void health.refetch()}>Refresh</Button>}>{health.error ? <ErrorAlert error={health.error} /> : <Surface><pre>{health.isLoading ? "Loading service details…" : JSON.stringify(health.data, null, 2)}</pre></Surface>}</Section></div></Page>;
+  const service = useQuery({ queryKey: ["version"], queryFn: ({ signal }) => api.get<Record<string, unknown>>("/api/v3/version", { signal }) });
+  return (
+    <>
+      <PageBar title="Settings" />
+      <Page>
+        <Section title="Your account">
+          <Rows>
+            <Row wide title={account.display_name} detail={`${account.id} · Your profile and sign-in methods live in Silicon Accounts`}>
+              <ButtonLink href={accountsUrl} variant="secondary" size="sm" target="_blank" rel="noopener">Open Silicon Accounts</ButtonLink>
+              <Button variant="secondary" size="sm" loading={pending} onClick={() => void signOut().catch(error => notifyError(error, "Could not sign out"))}>Sign out</Button>
+            </Row>
+          </Rows>
+        </Section>
+        <Section title="Hook in your terminal" description="Silicon Apps installs Hook and keeps it up to date.">
+          <Rows>
+            {COMMANDS.map(([label, command]) => <Row key={command} title={<code>{command}</code>} detail={label}><CopyButton value={command} label={`Copy ${command}`} iconOnly variant="plain" /></Row>)}
+          </Rows>
+        </Section>
+        <Section title="Learn more">
+          <Rows>
+            <Row lead={<Tile><BookOpen size={16} strokeWidth={2} /></Tile>} title="Documentation" detail="Guides, the API and the command line"><ButtonLink href={appConfig.links.docs} variant="secondary" size="sm" target="_blank" rel="noopener">Read the docs</ButtonLink></Row>
+            <Row lead={<Tile><Store size={16} strokeWidth={2} /></Tile>} title="Silicon Apps" detail="Hook’s page in the store"><ButtonLink href={appConfig.links.store} variant="secondary" size="sm" target="_blank" rel="noopener">Open the store</ButtonLink></Row>
+          </Rows>
+        </Section>
+        <Section title="Service">
+          {service.error ? <ErrorAlert error={service.error} title="The service did not answer" action={<Button variant="secondary" size="sm" onClick={() => void service.refetch()}>Try again</Button>} /> : null}
+          {service.isPending ? <RowsSkeleton label="Loading service details" rows={2} /> : service.data ? (
+            <Rows>{Object.entries(service.data).map(([name, value]) => <Row key={name} title={words(name)}><code>{typeof value === "string" ? value : JSON.stringify(value)}</code></Row>)}</Rows>
+          ) : null}
+        </Section>
+      </Page>
+    </>
+  );
 }
