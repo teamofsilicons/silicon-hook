@@ -16,7 +16,8 @@ import { ErrorAlert } from "@/components/foundation/error-alert";
 import { LocalTime } from "@/components/foundation/local-time";
 import { Row, Rows, RowsSkeleton, Section, Tile } from "@/components/foundation/rows";
 import { api, newIdempotencyKey, seg } from "@/lib/client/api";
-import { keys, scope, type Hook, type PageResult } from "@/lib/hook/api";
+import { keys, scope, type Hook } from "@/lib/hook/api";
+import { hooksQuery } from "@/lib/hook/queries";
 import { Status } from "./parts";
 import type { Reveal } from "./hook-dialogs";
 import { ScopedPage } from "./scope";
@@ -62,7 +63,7 @@ function Hooks({ uuid, manage, editing, setEditing }: { uuid: string; manage: bo
   const [open, setOpen] = useState<string | null>(null);
   const [reveal, setReveal] = useState<Reveal | null>(null);
 
-  const query = useQuery({ queryKey: keys.hooks(uuid), queryFn: ({ signal }) => api.get<PageResult<Hook>>(scope(uuid, "/hooks"), { query: { include_deleted: true }, signal }) });
+  const query = useQuery(hooksQuery(uuid));
   const refresh = () => client.invalidateQueries({ queryKey: keys.hooks(uuid) });
 
   const change = useMutation({

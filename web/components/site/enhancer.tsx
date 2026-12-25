@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The public pages' one piece of script. The pages work without it; this copies commands ([data-copy]) and closes the
+ * The script of every public page. The pages work without it; this copies commands ([data-copy]) and closes the
  * phone menu after a link that only moves within the page. By delegation, so nothing else on the page has to hydrate.
  */
 import { useEffect, useState } from "react";

@@ -1,21 +1,31 @@
 .site { min-height: 100dvh; display: flex; flex-direction: column; }
 .site > main { flex: 1; outline: none; }
 
-.header { position: sticky; z-index: var(--layer-sticky); top: 0; padding: max(var(--space-inset), env(safe-area-inset-top, 0px)) clamp(var(--space-inset), 5vw - var(--space-6), var(--space-16)) 0; background: var(--surface); }
+.header { position: sticky; z-index: var(--layer-sticky); top: 0; padding: max(clamp(var(--space-inset), 2.75svh, var(--space-block)), env(safe-area-inset-top, 0px)) clamp(var(--space-inset), 5vw - var(--space-6), var(--space-16)) 0; background: var(--surface); }
+/* Keyboard focus stays visible while the landing page's ribbons cross the bar. */
+.header:has(:focus-visible) { z-index: calc(var(--layer-sticky) + 1); }
 /* The bar eases into the page under it, without an edge. */
-.header::after { position: absolute; z-index: -1; inset: 100% 0 auto; height: var(--space-8); background: linear-gradient(var(--surface), transparent); content: ""; pointer-events: none; }
+.header::after { position: absolute; z-index: -1; inset: 100% 0 auto; height: var(--space-10); background: linear-gradient(to top, transparent, color-mix(in srgb, var(--surface) 10%, transparent) 20%, color-mix(in srgb, var(--surface) 90%, transparent) 80%, var(--surface)); content: ""; pointer-events: none; }
 /* Equal side columns keep the links centred. */
 .bar { display: grid; grid-template-columns: 1fr max-content 1fr; align-items: center; justify-items: start; gap: var(--space-group); }
-.wordmark { display: inline-flex; min-height: var(--control-height-md); align-items: center; gap: var(--space-related); color: var(--foreground); font: var(--label); font-size: var(--text-base); letter-spacing: var(--label-tracking); text-decoration: none; white-space: nowrap; }
+.wordmark { display: inline-flex; min-height: var(--control-height-md); align-items: center; gap: var(--space-related); color: var(--foreground); font: var(--label); font-size: var(--text-base); font-weight: var(--weight-title); letter-spacing: var(--label-tracking); text-decoration: none; white-space: nowrap; }
 .wordmark:hover { color: var(--foreground); }
 .center, .enter { display: flex; align-items: center; gap: var(--space-related); }
 .enter { justify-self: end; }
-.group { display: flex; gap: var(--space-tight); padding: var(--space-hair); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-muted); }
+.group { position: relative; isolation: isolate; display: flex; gap: var(--space-tight); padding: var(--space-hair); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-muted); }
 .group a { display: flex; min-height: var(--control-height-sm); align-items: center; padding-inline: var(--space-group); border-radius: calc(var(--radius-control) - var(--space-hair)); color: var(--text-secondary); font: var(--label); letter-spacing: var(--label-tracking); text-decoration: none; white-space: nowrap; transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
 .group a:hover { background: color-mix(in oklab, var(--foreground) 5%, transparent); color: var(--foreground); }
 .group a:focus-visible, .toggle:focus-visible, .menu a:focus-visible { outline: 2px solid var(--foreground); outline-offset: -2px; color: var(--foreground); }
+/* One highlight glides between the links, where the browser can anchor it. */
+@supports (left: anchor(left)) {
+  .group a:hover { anchor-name: --hovered; background: none; }
+  .group::before { position: absolute; z-index: -1; inset: anchor(--hovered top, 50%) anchor(--hovered right, 50%) anchor(--hovered bottom, 50%) anchor(--hovered left, 50%); border-radius: calc(var(--radius-control) - var(--space-hair)); background: color-mix(in oklab, var(--foreground) 5%, transparent); content: ""; opacity: 0; transition: inset var(--duration-spring) var(--ease-spring), opacity var(--duration-fast) var(--ease-standard); }
+  .group:has(a:hover)::before { opacity: 1; }
+  .group { anchor-scope: --hovered; }
+}
 .group .github { width: var(--control-height-sm); justify-content: center; padding: 0; color: var(--foreground); }
 
+.narrow { display: none; }
 .toggle { display: none; width: var(--control-height-md); height: var(--control-height-md); padding: 0; place-items: center; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-muted); color: var(--foreground); cursor: pointer; }
 .menu { position: fixed; inset: 4.75rem var(--space-inset) auto auto; width: min(16rem, calc(100vw - 2 * var(--space-inset))); margin: 0; padding: var(--space-related); border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface); box-shadow: var(--shadow-floating); color: var(--foreground); }
 .menu nav { display: grid; }
@@ -36,7 +46,14 @@
   .bar { display: flex; justify-content: space-between; }
   .center { display: none; }
   .toggle { display: grid; }
+  .header { padding-inline: clamp(var(--space-6), 6vw, var(--space-16)); }
   .footer > div { grid-template-columns: minmax(0, 1fr); gap: var(--space-8); }
 }
+@media (width < 38rem) {
+  .wide { display: none; }
+  .narrow { display: grid; margin-bottom: var(--space-related); }
+  .narrow a { justify-content: center; color: var(--primary-foreground); }
+  .narrow a:hover { background: var(--primary); }
+}
 @media (width < 30rem) { .columns { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (prefers-reduced-motion: reduce) { .group a { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .group a, .group::before { transition: none; } }

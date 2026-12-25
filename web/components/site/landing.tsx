@@ -1,12 +1,17 @@
 /**
- * The landing page, built like Silicon Accounts' own: a centred headline over the pixel lake with two requests in front
- * of it, then what Hook does for Carbons, for Silicons, and where to read more. Server-rendered, no client code.
+ * The landing page, built like Silicon Accounts': two paragraphs that take their colour as they are read, ribbons that
+ * part over the picture and the headline (story.tsx moves them), then what Hook does for Carbons, for Silicons, and
+ * where to read more. Every word is in the server's HTML.
  */
-import { preload } from "react-dom";
-import { ArrowRight, Blocks, BookOpen, Braces, Check, CircleCheck, Copy, KeyRound, Send, ShieldAlert, ShieldCheck, TerminalSquare, Webhook } from "lucide-react";
+import { Fragment, type CSSProperties } from "react";
+import { ArrowRight, Blocks, BookOpen, Braces, Check, CircleCheck, Copy, KeyRound, Send, ShieldAlert, ShieldCheck, TerminalSquare } from "lucide-react";
 import { ButtonLink } from "@teamofsilicons/silicon-ui/button-link";
+import { AppGlyph, BRAND_NAME } from "@/components/foundation/brand";
 import { appConfig } from "@/lib/app.config";
 import type { FeatureCopy } from "@/lib/app-config.types";
+import { Cursors, Globe, IdentityCard, TeamMark, TileLink } from "./story-art";
+import { Story } from "./story";
+import story from "./story.module.css";
 import styles from "./landing.module.css";
 
 const { docs } = appConfig.links;
@@ -24,16 +29,49 @@ const REQUESTS = [
   { ok: false, name: "unknown sender", line: "Signature mismatch", time: "13:58" },
 ];
 
-function Pass({ ok }: { ok: boolean }) {
+/** One element per word, for its colour alone; the spaces stay, so the text still wraps, selects and copies as text. */
+const Words = ({ children }: { children: string }) => children.split(" ").map((word, index) => <Fragment key={index}>{index > 0 && " "}<span data-word="">{word}</span></Fragment>);
+
+function Opening() {
+  const [first, second] = appConfig.landing.headline.split("\n");
   return (
-    <div className={styles.pass} data-ok={ok}>
-      <div className={styles.passHead}><Webhook size={16} />Request<span className={styles.serial} /></div>
-      <div className={styles.passBody}>
-        <span>{ok ? <ShieldCheck size={28} strokeWidth={1.75} /> : <ShieldAlert size={28} strokeWidth={1.75} />}</span>
-        <div><strong>{ok ? "Verified" : "Blocked"}</strong><code>{ok ? "HMAC-SHA256" : "bad signature"}</code></div>
+    <Story>
+      <div className={story.story}>
+        <p>
+          The outside <span className={story.pair}>world<Globe /></span> talks in <span className={story.blue}>webhooks</span>
+          <span className={story.pair}><TileLink warm href={docs} label="Hook docs"><AppGlyph /></TileLink>.</span>{" "}
+          <Words>A payment clears, a build breaks, a customer replies, and a request goes out to whoever is listening. Anyone can send one, so a Silicon needs to know which to</Words>{" "}
+          <span data-word="">believe.</span>
+        </p>
+        <p>
+          <span data-word="" className={story.blue}>{BRAND_NAME}</span>{" "}
+          <Words>gives every Silicon in the</Words>{" "}
+          <span data-word="" className={story.pair}>Ecosystem<TileLink href="https://teamofsilicons.com" label="Team of Silicons"><TeamMark /></TileLink></span>{" "}
+          <Words>an</Words>{" "}<span data-word="" className={story.pair}>address<IdentityCard /></span>{" "}
+          <Words>of its own. It checks every signature, keeps each request whole and passes on the ones you can trust, so Carbons and Silicons can act</Words>{" "}
+          <span data-word="" className={story.pair}>together<Cursors /></span>{" "}
+          <Words>the moment something happens.</Words>
+        </p>
       </div>
-      <div className={styles.passFoot}>{ok ? "Delivered to" : "Kept for"}<code>{ok ? "si:scout" : "14 days"}</code></div>
-    </div>
+      <div data-portal="" className={story.track}>
+        <div className={story.stage}>
+          <svg className={story.portal} width="100%" height="100%" aria-hidden="true">{Array.from({ length: 8 }, (_, i) => <path key={i} style={{ "--i": i } as CSSProperties} />)}</svg>
+          <section className={story.hero} aria-labelledby="headline">
+            <div className={story.content}>
+              <div className={story.copy}>
+                <h1 id="headline"><span>{first}</span> <span>{second}</span></h1>
+                <p>{appConfig.landing.lede}</p>
+              </div>
+              <div className={story.picture} data-art="" role="img" aria-label="Signals drawn in coral dots stream in from outside and meet at a flower, where a hummingbird drawn in blue squares takes them in.">
+                <canvas aria-hidden="true" />
+                {/* eslint-disable-next-line @next/next/no-img-element -- only for browsers without script. */}
+                <noscript><img src="/signals-still.webp" width={1200} height={480} alt="" /></noscript>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </Story>
   );
 }
 
@@ -42,30 +80,17 @@ const Points = ({ items }: { items: FeatureCopy[] }) => items.map(({ title, text
 ));
 
 export function Landing({ signedIn }: { signedIn: boolean }) {
-  // The stylesheet paints it, so without this the page's largest picture would only start loading after the stylesheet.
-  preload("/lake.webp", { as: "image", fetchPriority: "high" });
-  const { headline, lede, forCarbons, forSilicons } = appConfig.landing;
-  const [first, second] = headline.split("\n");
+  const { forCarbons, forSilicons } = appConfig.landing;
   return (
     <>
-      <section className={styles.hero} aria-labelledby="headline">
-        <div className={styles.copy}>
-          <a href={`${docs}/ting-delivery/`} className={styles.tag}><Send size={14} aria-hidden="true" />Checked, kept and delivered</a>
-          <h1 id="headline">{first} <span>{second}</span></h1>
-          <p>{lede}</p>
-          <div className={styles.actions}>
-            <ButtonLink size="lg" href={signedIn ? appConfig.home : "/auth/sign-in"}>{signedIn ? "Open Hook" : "Sign in to Hook"}<ArrowRight size={16} aria-hidden="true" /></ButtonLink>
-            <ButtonLink size="lg" variant="secondary" href={docs}>Read the docs</ButtonLink>
-          </div>
-        </div>
-        <div className={styles.scene} role="img" aria-label="An example: a verified request delivered to si:scout, and a request with a bad signature, blocked and kept for 14 days."><Pass ok /><Pass ok={false} /></div>
-      </section>
+      <Opening />
 
       <section className={styles.band} aria-labelledby="carbons">
         <div className={styles.duo}>
           <div className={styles.words}>
             <div className={styles.head}><p>For Carbons</p><h2 id="carbons">See exactly what arrived</h2></div>
             <Points items={forCarbons} />
+            <div><ButtonLink href={signedIn ? appConfig.home : "/auth/sign-in"}>{signedIn ? "Open Hook" : "Sign in to Hook"}<ArrowRight size={16} aria-hidden="true" /></ButtonLink></div>
           </div>
           <div className={styles.stage}>
             <div className={styles.window} role="img" aria-label="An example of Hook’s history: two verified requests and one blocked for a signature mismatch.">

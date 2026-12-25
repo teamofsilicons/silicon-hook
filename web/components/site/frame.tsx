@@ -25,7 +25,7 @@ function GitHubMark() {
 export const Wordmark = () => <a href="/" className={styles.wordmark}><AppGlyph size={22} />{BRAND_NAME}</a>;
 
 export function SiteFrame({ signedIn, children }: { signedIn: boolean; children: ReactNode }) {
-  const enter = signedIn ? <ButtonLink size="sm" href={appConfig.home}>Open Hook</ButtonLink> : <ButtonLink size="sm" href="/auth/sign-in">Sign in</ButtonLink>;
+  const signUp = <ButtonLink size="sm" href="/auth/sign-in?intent=signup">Create an account</ButtonLink>;
   return (
     <div className={styles.site}>
       <a className="skip-link" href="#main">Skip to content</a>
@@ -37,12 +37,13 @@ export function SiteFrame({ signedIn, children }: { signedIn: boolean; children:
             <div className={styles.group}><a href={source} className={styles.github} aria-label="Hook on GitHub"><GitHubMark /></a></div>
           </div>
           <div className={styles.enter}>
-            {enter}
+            {signedIn ? <ButtonLink size="sm" href={appConfig.home}>Open Hook</ButtonLink> : <><span className={styles.wide}>{signUp}</span><ButtonLink size="sm" variant="secondary" href="/auth/sign-in">Log in</ButtonLink></>}
             <button type="button" className={styles.toggle} popoverTarget="site-menu" aria-label="Menu"><Menu size={20} aria-hidden="true" /></button>
           </div>
         </nav>
         <div id="site-menu" popover="auto" className={styles.menu}>
           <nav aria-label="Menu">
+            {!signedIn && <span className={styles.narrow}>{signUp}</span>}
             {LINKS.map(([label, href]) => <a key={href} href={href}>{label}</a>)}
             <a href={source}>GitHub <ArrowUpRight size={14} aria-hidden="true" /></a>
           </nav>

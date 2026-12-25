@@ -15,7 +15,8 @@ import { useHydrated } from "@/components/foundation/local-time";
 import { ButtonRow, Row, Rows, RowsSkeleton, Section, Tile } from "@/components/foundation/rows";
 import { api } from "@/lib/client/api";
 import { formatDay, formatTime } from "@/lib/format";
-import { keys, nameOf, scope, words, type Hook, type HookEvent, type PageResult } from "@/lib/hook/api";
+import { nameOf, scope, words, type HookEvent, type PageResult } from "@/lib/hook/api";
+import { hooksQuery } from "@/lib/hook/queries";
 import { downloadJson } from "./parts";
 import { ScopedPage } from "./scope";
 import styles from "./hook.module.css";
@@ -82,7 +83,7 @@ function Events({ uuid, kind }: { uuid: string; kind: Kind }) {
   const [provider, setProvider] = useState("");
   const [inspecting, setInspecting] = useState<HookEvent | null>(null);
   const [following, setFollowing] = useState<HookEvent | null>(null);
-  const hooks = useQuery({ queryKey: keys.hooks(uuid), queryFn: ({ signal }) => api.get<PageResult<Hook>>(scope(uuid, "/hooks"), { query: { include_deleted: true }, signal }) });
+  const hooks = useQuery(hooksQuery(uuid));
   const source = kind === "blocked" ? "/blocked-requests" : "/events";
   const query = useInfiniteQuery({
     queryKey: ["events", uuid, source, hook],

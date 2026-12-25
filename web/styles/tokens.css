@@ -11,6 +11,11 @@
   --field-text-size: var(--text-base);
   --mono-inline-scale: .93em;
 
+  /* The brand's own colours, for the ribbons, the picture ring and the marks. */
+  --silicon-mark-1-from: #8C7BFF; --silicon-mark-1-to: #4FD1C5;
+  --silicon-mark-2-from: #FF8F7A; --silicon-mark-2-to: #FFC86B;
+  --silicon-mark-3-to: #71C8FF; --sky-dusk: #EF8B56;
+
   --page-max: 1120px;
   --page-narrow: 896px;
   --gutter: clamp(16px, 4vw, 32px);

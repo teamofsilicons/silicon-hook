@@ -16,6 +16,7 @@ import { Lead, Page, RowsSkeleton } from "@/components/foundation/rows";
 import { api } from "@/lib/client/api";
 import type { ApiError } from "@/lib/errors";
 import { keys, nameOf, SILICON_COOKIE, SILICONS, type SiliconEntry } from "@/lib/hook/api";
+import { SiliconAvatar } from "./silicon-avatar";
 import styles from "./hook.module.css";
 
 interface Scope {
@@ -34,11 +35,15 @@ export function useHookScope(): Scope {
   return scope;
 }
 
+/** Set only in the browser. Changing section remounts everything under the shell, so the choice has to outlive this component. */
+let chosen: string | undefined;
+
 export function HookScope({ remembered, children }: { remembered?: string; children: ReactNode }) {
-  const [uuid, setUuid] = useState(remembered);
+  const [uuid, setUuid] = useState(chosen ?? remembered);
   const query = useQuery({ queryKey: keys.silicons, queryFn: ({ signal }) => api.get<{ items: SiliconEntry[] }>(SILICONS, { signal }), refetchInterval: 30_000 });
   const items = query.data?.items ?? [];
   const choose = (next: string) => {
+    chosen = next;
     setUuid(next);
     document.cookie = `${SILICON_COOKIE}=${encodeURIComponent(next)}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`;
   };
@@ -46,7 +51,7 @@ export function HookScope({ remembered, children }: { remembered?: string; child
   return <Context value={{ selected, items, choose, loading: query.isPending, error: query.error, retry: () => void query.refetch() }}>{children}</Context>;
 }
 
-const accessNoun = (access: SiliconEntry["access"]) => (access === "custodian" ? "Your Silicon" : access === "self" ? "You" : `Can ${access}`);
+export const accessNoun = (access: SiliconEntry["access"]) => (access === "custodian" ? "Your Silicon" : access === "self" ? "You" : `Can ${access}`);
 
 function SiliconPicker() {
   const { selected, items, choose } = useHookScope();
@@ -55,7 +60,7 @@ function SiliconPicker() {
     <DropdownMenuRoot>
       <DropdownMenuTrigger asChild>
         <Button variant="soft" size="sm" aria-label={`${nameOf(selected.silicon)}, change Silicon`}>
-          <Cpu className={styles.pickerIcon} size={16} strokeWidth={2} aria-hidden="true" />
+          <SiliconAvatar uuid={selected.silicon.uuid} className={styles.face} />
           <span className={styles.pickerName}>{nameOf(selected.silicon)}</span>
           <ChevronsUpDown size={14} strokeWidth={2} aria-hidden="true" />
         </Button>
@@ -64,7 +69,7 @@ function SiliconPicker() {
         <DropdownMenuLabel>Viewing Silicon</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={selected.silicon.uuid} onValueChange={choose}>
           {items.map(({ silicon, access }) => (
-            <DropdownMenuRadioItem key={silicon.uuid} value={silicon.uuid}>{nameOf(silicon)} <span className={styles.muted}>{accessNoun(access)}</span></DropdownMenuRadioItem>
+            <DropdownMenuRadioItem key={silicon.uuid} value={silicon.uuid}><SiliconAvatar uuid={silicon.uuid} className={styles.face} />{nameOf(silicon)} <span className={styles.muted}>{accessNoun(access)}</span></DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
@@ -72,19 +77,25 @@ function SiliconPicker() {
   );
 }
 
-export function ScopedPage({ title, lead, actions, picker = true, children }: { title: string; lead: string; actions?: (selected: SiliconEntry) => ReactNode; picker?: boolean; children: (selected: SiliconEntry) => ReactNode }) {
+/** What stands in for the Silicons while there are none to show: the failure, the loading rows, or how to get one. */
+export function SiliconsState() {
   const { selected, loading, error, retry } = useHookScope();
+  if (error) return <ErrorAlert error={error} title="Your Silicons did not load" action={<Button variant="secondary" size="sm" onClick={retry}>Try again</Button>} />;
+  if (selected) return null;
+  if (loading) return <RowsSkeleton label="Loading your Silicons" />;
+  return <EmptyState icon={<Cpu size={20} strokeWidth={2} />} title="No Silicons yet" description="Silicons you look after, or that share their hooks with you, appear here." />;
+}
+
+export function ScopedPage({ title, lead, actions, picker = true, children }: { title: string; lead: string; actions?: (selected: SiliconEntry) => ReactNode; picker?: boolean; children: (selected: SiliconEntry) => ReactNode }) {
+  const { selected } = useHookScope();
   return (
     <>
       <PageBar title={title} actions={<>{picker ? <SiliconPicker /> : null}{selected ? actions?.(selected) : null}</>} />
       <Page>
         <Lead>{lead}</Lead>
-        {error ? <ErrorAlert error={error} title="Your Silicons did not load" action={<Button variant="secondary" size="sm" onClick={retry}>Try again</Button>} /> : null}
-        {selected ? children(selected) : loading ? <RowsSkeleton label="Loading your Silicons" /> : error ? null : (
-          <EmptyState icon={<Cpu size={20} strokeWidth={2} />} title="No Silicons yet" description="Silicons you look after, or that share their hooks with you, appear here." />
-        )}
+        <SiliconsState />
+        {selected ? children(selected) : null}
       </Page>
     </>
   );
 }
-

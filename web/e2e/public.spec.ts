@@ -14,6 +14,7 @@ test("the landing page says what the app is, how to install it and how to sign i
   await expect(page.getByRole("group", { name: `Install ${appConfig.name} and sign in as a Silicon` })).toContainText(`silicon-apps install ${appConfig.appId}`);
   await expect(page.getByRole("button", { name: "Copy the commands" })).toBeVisible();
   await expect(page.getByRole("link", { name: `Sign in to ${appConfig.name}` }).first()).toHaveAttribute("href", "/auth/sign-in");
+  await expect(page.getByRole("link", { name: "Create an account" }).first()).toHaveAttribute("href", "/auth/sign-in?intent=signup");
   await expect(page.locator("#silicons")).toBeVisible();
   // One h1, landmarks and a skip link.
   await expect(page.locator("h1")).toHaveCount(1);
@@ -32,6 +33,30 @@ test("the landing page says what the app is, how to install it and how to sign i
   expect(html).toContain(`<script nonce="${nonce}">`);
   // And it ran: what needs script is shown only where script runs.
   await expect(page.locator("html")).toHaveAttribute("data-js");
+});
+
+test("the opening reads itself in as it scrolls, undoes it on the way back, and needs neither script nor motion", async ({ page, browser }) => {
+  await page.goto("/");
+  const lastWord = page.locator("[data-word]").last();
+  const headline = page.getByRole("heading", { level: 1 }).locator("span").first();
+  await expect(lastWord).toHaveCSS("--ink", "0");
+  // To the end of the opening: every word is read, the ribbons are gone and the headline is in focus.
+  await page.locator("#carbons").scrollIntoViewIfNeeded();
+  await expect(lastWord).toHaveCSS("--ink", "1.000");
+  await expect(page.locator("[data-portal]")).toHaveAttribute("data-open", "");
+  await expect(headline).toHaveCSS("opacity", "1");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(lastWord).toHaveCSS("--ink", "0.000");
+  await expect(headline).toHaveCSS("opacity", "0");
+
+  for (const options of [{ javaScriptEnabled: false }, { reducedMotion: "reduce" }] as const) {
+    const context = await browser.newContext({ baseURL: BASE, ...options });
+    const plain = await context.newPage();
+    await plain.goto("/");
+    await expect(plain.getByRole("heading", { level: 1 }).locator("span").first()).toHaveCSS("opacity", "1");
+    await expect(plain.locator("[data-portal] section")).toHaveCSS("clip-path", "none");
+    await context.close();
+  }
 });
 
 test("the site is light only: no theme switch, and a dark device still gets the light site", async ({ page }) => {

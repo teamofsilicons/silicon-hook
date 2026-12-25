@@ -6,7 +6,7 @@ import { appConfig } from "@/lib/app.config";
 
 export default function WorkspaceNotFound() {
   return (
-    <Problem icon={<SearchX size={20} strokeWidth={2} />} title="This is not here" actions={<ButtonLink href={appConfig.home}>Back to Hooks</ButtonLink>}>
+    <Problem icon={<SearchX size={20} strokeWidth={2} />} title="This is not here" actions={<ButtonLink href={appConfig.home}>Back to Home</ButtonLink>}>
       It may have been deleted, or it was never shared with your account.
     </Problem>
   );

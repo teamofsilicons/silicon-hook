@@ -1,6 +1,6 @@
 /**
  * /: the app's public landing page (components/site). A signed-in browser never sees it: proxy.ts sends it on to the
- * workspace (appConfig.home). Server-rendered; its only script is the copy button and the phone menu's closing.
+ * workspace (appConfig.home). Server-rendered; script only moves the opening and runs the copy button and the phone menu.
  */
 import type { Metadata } from "next";
 import { headers } from "next/headers";

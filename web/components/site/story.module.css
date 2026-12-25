@@ -1,0 +1,102 @@
+/* The landing page's opening, from Silicon Accounts' home page: the text that takes its colour as it is read (.story), and
+   the picture and headline behind the parting ribbons (.track). */
+html:has(.story), body:has(.story) { background-color: var(--surface); }
+
+.story { width: calc(100% - 2 * var(--edge)); max-width: 50.5rem; margin: clamp(var(--space-20), 20svh, 16vw) auto 0; font: var(--body); font-size: clamp(calc(var(--text-xl) + var(--space-1)), 4.6vw, calc(var(--text-3xl) + var(--space-1))); font-weight: var(--weight-medium); line-height: var(--leading-read); letter-spacing: var(--body-tracking); }
+.story, .track { --edge: clamp(var(--space-6), 6vw, var(--space-16)); }
+.story p { text-wrap: wrap; }
+.story p + p { margin-top: 1lh; }
+.pair { white-space: nowrap; }
+.blue { --tone: var(--accent-ink); color: var(--tone); }
+
+@media screen and (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) {
+  :global(html[data-js]) .story [data-word] { --ink: 0; --gray: color-mix(in srgb, var(--neutral-6) 48%, var(--neutral-7)); color: color-mix(in srgb, var(--tone, var(--foreground)) calc(100% * var(--ink)), var(--gray)); }
+  :global(html[data-js]) [data-word] :is(.art, .source) { --color: max(var(--ink), var(--engaged)); opacity: calc(.38 + .62 * var(--color)); filter: grayscale(calc(1 - var(--color))); transition: filter var(--duration-considered) var(--ease-standard), opacity var(--duration-considered) var(--ease-standard); }
+}
+
+/* The hit area stays still; only the picture inside it moves. */
+.art, .source { --engaged: 0; position: relative; top: -.08em; display: inline-block; isolation: isolate; margin-inline: .18em .04em; vertical-align: middle; }
+.art { cursor: default; user-select: none; }
+.art > *, .source > * { pointer-events: none; }
+.art > [data-picture] { width: 100%; height: auto; overflow: visible; }
+.effect { position: absolute; top: 50%; left: 50%; display: none; width: 2.5em; max-width: none; height: 2.5em; overflow: visible; translate: -50% -50%; }
+.effect [data-flash] { transform-box: fill-box; transform-origin: center; }
+.identity .effect { z-index: -1; }
+.source .effect { transform-origin: 80% 28%; }
+.globe { width: 1.12em; filter: drop-shadow(0 .07em .07em color-mix(in srgb, var(--accent-strong) 18%, transparent)); }
+.meridian { transform: scaleX(sin(calc(var(--longitude) + 22deg * var(--engaged)))); transform-origin: center; }
+.cursors { width: 1.65em; }
+.identity { width: 1.55em; }
+.identity > [data-picture] { transform: translateY(calc(-6% * var(--engaged))) rotate(calc(-9deg + 12deg * var(--engaged))); }
+
+.source { --tilt: -7deg; --flare: var(--accent); --flare-soft: var(--silicon-mark-3-to); width: 1.34em; height: 1.34em; margin-inline: .26em .08em; color: var(--foreground); }
+.source[data-warm] { --tilt: 7deg; --flare: var(--sky-dusk); --flare-soft: var(--silicon-mark-2-to); }
+.source:hover { color: var(--foreground); }
+.tile { position: relative; display: grid; width: 100%; height: 100%; place-items: center; border: 1px solid var(--border); border-radius: var(--radius-container); corner-shape: squircle; background: linear-gradient(var(--surface) 60%, var(--surface-muted)); box-shadow: inset 0 -2px 2px color-mix(in srgb, var(--foreground) 7%, transparent), 0 1px 1px color-mix(in srgb, var(--foreground) 14%, transparent), 0 .1em .22em color-mix(in srgb, var(--foreground) 12%, transparent); transform: translateY(calc(-6% * var(--engaged))) rotate(calc(var(--tilt) * (1 - var(--engaged)))) scale(calc(1 + .08 * var(--engaged))); }
+.tile svg { width: 100%; height: 100%; }
+.source[data-warm] .tile svg { width: 76%; height: 76%; }
+.source:focus-visible { background: none; box-shadow: none; }
+.source:focus-visible .tile { outline: 2px solid var(--accent); outline-offset: 3px; }
+.arrow { position: absolute; top: -10%; right: -16%; display: grid; width: 34%; aspect-ratio: 1; place-items: center; border: 1px solid var(--border); border-radius: var(--radius-detail); background: var(--surface); box-shadow: var(--shadow-raised); opacity: 0; }
+.source:is(:focus-visible, :active, [data-playing]) .arrow { opacity: 1; }
+@media (hover: hover) { .source:hover .arrow { opacity: 1; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* A quick lift and a slower return. */
+  .art, .source { --settle: calc(var(--duration-spring) + var(--duration-standard)); --curve: var(--ease-spring); }
+  @media (hover: hover) { .art:hover, .source:hover { --engaged: 1; --settle: calc(var(--duration-spring) + var(--duration-fast)); } }
+  .art:is(:active, [data-playing]), .source:is(:focus-visible, :active, [data-playing]) { --engaged: 1; --settle: var(--duration-spring); }
+  [data-playing] > .effect { display: block; }
+  .arrow { transform: translate(calc(-21% * (1 - var(--engaged))), calc(21% * (1 - var(--engaged)))) scale(calc(.66 + .34 * var(--engaged))); transition: transform var(--settle) var(--curve), opacity var(--duration-standard) var(--ease-standard); }
+  .tile, .art > [data-picture], .meridian, .orange, .blueCursor { transition: transform var(--settle) var(--curve); }
+  .globe > [data-picture] { transform: scale(calc(1 + .07 * var(--engaged))); }
+  .orange, .blueCursor { transform-box: fill-box; transform-origin: center; }
+  .orange { transform: translate(calc(-7% * var(--engaged)), calc(-9% * var(--engaged))) rotate(calc(-8deg * var(--engaged))); }
+  .blueCursor { transform: translate(calc(8% * var(--engaged)), calc(6% * var(--engaged))) rotate(calc(9deg * var(--engaged))); transition-duration: calc(var(--settle) + var(--duration-fast)); }
+}
+
+.stage { position: relative; isolation: isolate; }
+.hero { position: relative; display: flex; min-height: 100dvh; flex-direction: column; justify-content: center; overflow: clip; background: var(--surface); text-align: center; }
+/* The picture's blank edges may leave a narrow screen. */
+.content { --art-height: min(46vw, 48svh); display: flex; flex-direction: column; padding-bottom: clamp(var(--space-related), 10svh - var(--space-12), var(--space-block)); }
+.copy { padding: clamp(var(--space-24), 16svh, 10rem) var(--edge) 4svh; }
+.copy h1 { max-width: 13em; margin-inline: auto; font: var(--h1); font-size: clamp(var(--text-3xl), min(6.35vw, 8.4svh), calc(var(--text-5xl) + var(--space-inset))); font-weight: var(--weight-medium); line-height: 1.04; letter-spacing: var(--tracking-display); text-wrap: balance; }
+.copy h1 > span { display: block; }
+.copy h1 > span:last-child { color: var(--accent-ink); }
+.copy p { max-width: 27em; margin: min(var(--space-block), 3svh) auto 0; color: var(--text-secondary); font: var(--body); font-size: clamp(var(--text-base), min(1.55vw, 2.6svh), var(--text-xl)); letter-spacing: var(--body-tracking); text-wrap: balance; }
+.picture { position: relative; align-self: center; height: var(--art-height); aspect-ratio: 5 / 2; }
+.picture canvas, .picture img { position: absolute; inset: 0; width: 100%; height: 100%; }
+@media (scripting: none) { .picture canvas { display: none; } }
+.portal { display: none; }
+
+@media (width < 36rem) {
+  .copy { padding-block: var(--space-24) 6svh; }
+  .copy h1 { font-size: clamp(calc(var(--text-2xl) + var(--space-1)), min(10.8vw, 6svh), var(--text-4xl)); }
+  .copy p { max-width: 22em; font-size: clamp(var(--text-base), 2.25svh, var(--text-lg)); }
+}
+@media (height < 36rem) {
+  .content { --art-height: min(43vw, 38svh); padding-bottom: var(--space-related); }
+  .copy { padding-block: var(--space-24) var(--space-related); }
+  .copy h1 { font-size: clamp(var(--text-2xl), 8.5svh, var(--text-3xl)); }
+  .copy p { max-width: 30em; margin-top: var(--space-related); font-size: var(--text-base); }
+}
+@media (height < 23rem) { .content { --art-height: 30svh; } }
+@media (max-width: 600px) { .story { margin-top: 8svh; } .tile { border-radius: var(--radius-control); } }
+@media (max-width: 350px) { .story, .track { --edge: var(--space-4); } }
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  /* The mark comes up under the last line; the page gets its scroll distance after the picture. */
+  :global(html[data-js]) .track { margin-top: -60svh; }
+  :global(html[data-js]) .track::after { display: block; height: 180svh; content: ""; }
+  :global(html[data-js]) .stage { position: sticky; top: 0; overflow: clip; }
+  /* The ribbons pass over the sticky bar until their white middle has cleared it. */
+  :global(html[data-js]) .track:not([data-open]) .stage { z-index: var(--layer-sticky); }
+  :global(html[data-js]) .track:not([data-open], [data-cover]) .stage { pointer-events: none; }
+  :global(html[data-js]) .track:not([data-split]) .portal { position: absolute; inset: 0; display: block; pointer-events: none; }
+  .portal path { --sunset: color-mix(in oklch, var(--accent), var(--silicon-mark-2-from) min(100%, var(--i) * 20%)); fill: color-mix(in oklab, var(--sunset), var(--surface) max(0%, (var(--i) - 5) * 24%)); }
+  :global(html[data-js]) .track:not([data-split]) .hero { clip-path: inset(50%); }
+  :global(html[data-js]) .track[data-split] .hero { background: transparent; }
+  :global(html[data-js]) .track:not([data-open]) .picture { pointer-events: auto; will-change: transform; }
+  :global(html[data-js]) .track:not([data-open]) .copy h1 > span { --fade: calc(1 - var(--show, 0)); opacity: var(--show, 0); filter: blur(calc(var(--space-related) * var(--fade))); transform: translateY(calc(2svh * var(--fade))) scale(calc(1 + .034 * var(--fade))); }
+  :global(html[data-js]) .track:not([data-open]) .copy p { opacity: var(--show, 0); filter: blur(calc(var(--space-related) * .625 * (1 - var(--show, 0)))); }
+}

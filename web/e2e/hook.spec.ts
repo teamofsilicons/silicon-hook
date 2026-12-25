@@ -9,6 +9,9 @@ test("a custodian manages hooks, inspects real signed and blocked deliveries, an
   const errors = watchErrors(page);
   await signIn(page, runAccounts().carbon.email);
   const silicon = JSON.parse(readFileSync("test-results/.auth/silicon.json", "utf8"));
+  // Home shows the Silicon's card; it opens the Silicon's hooks.
+  await page.getByRole("main").getByRole("link", {name: /No hooks yet/}).click();
+  await expect(page).toHaveURL(/\/hooks$/);
   await expect(page.getByRole("button", {name: "New hook", exact: true})).toBeVisible();
   await page.getByRole("button", {name: "New hook", exact: true}).click();
   const editor = page.getByRole("dialog", {name: "Create a hook"});
@@ -64,7 +67,7 @@ test("a custodian manages hooks, inspects real signed and blocked deliveries, an
   await page.getByRole("button", {name: "Allow account", exact: true}).click();
   await expect(page.getByRole("button", {name: "Remove", exact: true})).toBeVisible();
   const friend = await accountsSession(browser, "friend");
-  const friendPage = await friend.newPage(); await signIn(friendPage, runAccounts().friend.email);
+  const friendPage = await friend.newPage(); await signIn(friendPage, runAccounts().friend.email, "/hooks");
   await expect(friendPage.getByRole("listitem").filter({hasText: "Release events"})).toBeVisible();
   await expect(friendPage.getByRole("button", {name: "New hook", exact: true})).toHaveCount(0);
   const denied = await friend.request.post(`${BASE}/api/api/v3/silicons/${silicon.uuid}/hooks`, {headers: sameOrigin({"Idempotency-Key": randomUUID()}), data: {name: "Denied"}});
@@ -114,7 +117,7 @@ test("a custodian manages hooks, inspects real signed and blocked deliveries, an
     await page.emulateMedia({colorScheme: theme, reducedMotion: "reduce"});
     for (const width of [1440, 390]) {
       await page.setViewportSize({width, height: width === 390 ? 844 : 960});
-      for (const path of ["hooks", "history", "blocked", "deliveries", "live", "access", "settings"]) {
+      for (const path of ["home", "hooks", "history", "blocked", "deliveries", "live", "access", "settings"]) {
         await page.goto(`/${path}`); await expect(page.getByRole("heading", {level: 1})).toBeVisible();
         await page.waitForTimeout(250);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${path} overflows at ${width}`).toBe(true);
