@@ -6,6 +6,8 @@ rust-version = "1.98"
 description = "Stateless Rust client for Silicon Hook: a Silicon's signed provider webhooks, Silicon Accounts sign-in for Hook, and event references delivered through Ting"
 license = "Apache-2.0"
 readme = "../../docs/client/README.md"
+# The folder README is for this repository; crates.io shows the guide above.
+exclude = ["/README.md"]
 repository = "https://github.com/teamofsilicons/silicon-hook"
 keywords = ["webhooks", "silicon", "hook", "accounts"]
 categories = ["api-bindings", "web-programming::http-client"]
