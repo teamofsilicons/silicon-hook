@@ -31,22 +31,11 @@ export interface AppConfig {
    * A word before the name in the wordmark only, the way the family's sites read: "Silicon" + "Hook" shows "Silicon
    * Hook" with the name muted, like "Silicon Developer" and "Silicon Apps". Sentences keep the bare name.
    */
-  brandPrefix?: string;
+  brandPrefix: string;
   /** One line: what it is, for the landing page, metadata and the manifest. */
   tagline: string;
   /** Two or three sentences for search engines, link previews and llms.txt. */
   description: string;
-  /**
-   * The app's mark: SVG path data drawn with round 2 px strokes on a 24 by 24 grid (the lucide grid: paste a lucide
-   * icon's paths, or draw your own). It sits white on a squircle of the accent (or brand blue) everywhere: the shell,
-   * the landing page, the icons and the Open Graph image.
-   */
-  mark: { paths: string[] };
-  /**
-   * The product colour, if the app has one. It tints the mark and the landing page's wash only; actions, links and
-   * focus stay brand blue on every Silicon site. Give a light and a dark value (each at least 3:1 on its page colour).
-   */
-  accent?: { light: string; dark: string };
   /**
    * The app's command line (apps.yaml `command`), installed with `silicon-apps install <appId>`. The landing page shows
    * how a Silicon installs it and signs in with a short-lived token. Leave it out for an app without one.
@@ -61,8 +50,8 @@ export interface AppConfig {
     docs: string;
     /** The app's page in the Silicon Apps store. */
     store: string;
-    /** Where to report problems or read the source (optional). */
-    source?: string;
+    /** Where to report problems or read the source. */
+    source: string;
   };
   signIn: {
     /** Extra details asked for at sign-in (profile is always granted): "email", "phone", "dob", "timezone". */
@@ -70,7 +59,7 @@ export interface AppConfig {
   };
   /** The public landing page at /. */
   landing: {
-    /** The hero's headline (a sentence, sentence case). */
+    /** The hero's headline: two lines, the second drawn in blue. */
     headline: string;
     /** One or two sentences under it. */
     lede: string;

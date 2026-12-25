@@ -1,2 +1,5 @@
-import { HistoryPage } from "@/components/hook/events";
-export default function Page() { return <HistoryPage blocked />; }
+import { EventsPage } from "@/components/hook/events";
+
+export default function Page() {
+  return <EventsPage kind="blocked" />;
+}

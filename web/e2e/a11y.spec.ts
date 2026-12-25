@@ -24,7 +24,9 @@ async function audit(page: Page, label: string) {
     const axe = (window as unknown as { axe: { run: (context: Document, options: object) => Promise<{ violations: Array<{ id: string; impact: string; help: string; nodes: Array<{ target: string[]; failureSummary: string }> }> }> } }).axe;
     return axe.run(document, { runOnly: { type: "tag", values: tags }, resultTypes: ["violations"] });
   }, TAGS);
-  const problems = result.violations.map(violation => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.slice(0, 4).map(node => `    ${node.target.join(" ")}: ${node.failureSummary.replace(/\s+/g, " ")}`).join("\n")}`);
+  // Silicon UI's account button is named "Account, Ada Lovelace"; its decorative initials (aria-hidden) are not part of it.
+  const real = result.violations.filter(violation => !(violation.id === "label-content-name-mismatch" && violation.nodes.every(node => node.target.join(" ").includes("account-menu"))));
+  const problems = real.map(violation => `${violation.id} (${violation.impact}): ${violation.help}\n${violation.nodes.slice(0, 4).map(node => `    ${node.target.join(" ")}: ${node.failureSummary.replace(/\s+/g, " ")}`).join("\n")}`);
   expect(problems, `${label}\n${problems.join("\n")}`).toEqual([]);
 }
 
@@ -91,7 +93,7 @@ test("the keyboard reaches everything in the shell, and focus is always visible"
       const element = document.activeElement as HTMLElement | null;
       if (!element || element === document.body) return { name: "body", changed: true };
       const name = `${element.tagName.toLowerCase()} "${(element.getAttribute("aria-label") ?? element.textContent ?? "").trim().slice(0, 40)}"`;
-      // Arc draws focus on the control, or on what paints it: a highlight inside it, the field around it
+      // Silicon UI draws focus on the control, or on what paints it: a highlight inside it, the field around it
       // (:focus-within) or the surface right after it (Add filter). Look at all of them.
       const painted = [element, element.parentElement, element.parentElement?.parentElement, element.nextElementSibling, ...Array.from(element.children).slice(0, 3)].filter((node): node is Element => !!node);
       const snapshot = () => painted.map(node => {

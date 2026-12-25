@@ -13,10 +13,12 @@
  */
 import { appConfig } from "@/lib/app.config";
 import "server-only";
+import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { ApiError, errorFromResponse, networkError, type ApiErrorInit } from "../errors";
 import { serverEnv } from "./env";
+import { freshSession } from "./fresh";
 import { clientHeaders, safeReturnPath, sessionCookieName, sessionFromCookie, type SessionAccount, type StoredSession } from "./session";
 
 /** What a page may know about the session: never the tokens. */
@@ -32,16 +34,22 @@ async function currentPath(): Promise<string> {
   return safeReturnPath((await headers()).get("x-kit-path"));
 }
 
-async function storedSession(): Promise<StoredSession | null> {
+/** Read once per page: every lookup of the durable state is a network call, and a page asks for its session several times. */
+const storedSession = cache(async (): Promise<StoredSession | null> => {
   const store = await cookies();
-  return sessionFromCookie(store.get(sessionCookieName())?.value);
-}
+  const state = await freshSession(sessionFromCookie(store.get(sessionCookieName())?.value), "api", clientHeaders({ headers: await headers() }));
+  if (state.kind === "unavailable") throw new ApiError({ status: state.status, code: state.code, message: state.message });
+  return state.kind === "fresh" ? state.session : null;
+});
 
 const toPublic = (session: StoredSession): PublicSession => ({ account: session.acct, expiresAt: session.ae, scope: session.scope });
 
-/** The signed-in account, or null. Reads the sealed cookie only (no network). */
+/** The signed-in account, or null. For public pages: when the stored session cannot be read, they still render. */
 export async function getSession(): Promise<PublicSession | null> {
-  const session = await storedSession();
+  const session = await storedSession().catch(error => {
+    if (error instanceof ApiError) return null;
+    throw error;
+  });
   return session ? toPublic(session) : null;
 }
 
@@ -120,7 +128,7 @@ export async function apiFetch<T>(path: string, init: ApiFetchInit = {}): Promis
 export type ApiResult<T> = { data: T; error: null } | { data: null; error: ApiErrorInit };
 
 /**
- * apiFetch for a page that shows a failure inline (an Arc alert with the service's own words) instead of the error
+ * apiFetch for a page that shows a failure inline (an alert with the service's own words) instead of the error
  * page: production builds hide a thrown error's message from the page, so pass the failure on as data. Redirects
  * (signed out) and notFound() still happen.
  *

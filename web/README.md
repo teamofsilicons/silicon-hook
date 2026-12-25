@@ -1,6 +1,6 @@
 # Silicon Hook console
 
-Next.js 16, React 19, TypeScript, pnpm, and vendored Silicon UI. Requires Node 24.
+Next.js 16, React 19, TypeScript, pnpm, and Silicon UI from npm. Requires Node 24.
 The console signs Carbons in through Silicon Accounts and manages their visible
 Silicons. Tokens stay in an encrypted HTTP-only session cookie; the browser calls
 same-origin `/api/*`, which forwards to Hook with the access token.
@@ -10,13 +10,14 @@ same-origin `/api/*`, which forwards to Hook with the access token.
 - Hooks: create and edit signature rules, bring a secret or public key, enable and
   disable in bulk, rotate secrets and endpoints, delete and restore within 45 days,
   and set up Accounts event ingress. New secrets appear once, with copy/download.
-- History and Blocked requests: filter by hook, paginate, inspect raw bodies and
-  ordered headers, and export JSON. Provider filtering applies to the current page.
+- History and Blocked requests: filter by hook, load older requests 50 at a time, inspect
+  raw bodies and ordered headers, and export JSON. The provider filter and the export cover
+  the requests loaded so far.
 - Deliveries: inspect publication status, receipt and attempts, and manage observer
   delivery enrollment and subscriptions. Live stream observes without acknowledging.
 - Access: named view grants, leave/revoke, and allow-lists. Management controls appear
   only for the Silicon or its custodian; authorization is also enforced by the API.
-- Settings: theme, telemetry preference, CLI installation, API diagnostics and sign-out.
+- Settings: the account, CLI installation, documentation, service version and sign-out.
 
 ## Local development
 
@@ -51,9 +52,7 @@ All configuration is read at runtime. Builds require no application secrets.
 | `EXTRA_ORIGINS` | Optional additional trusted origins for state-changing requests. |
 
 Production origins use HTTPS. Secrets must never have a `NEXT_PUBLIC_` prefix.
-Sign-in uses PKCE and state; unsafe requests require same-origin checks. Refreshes
-are single-flight per server process. Multi-replica hosting needs the Accounts
-refresh replay behavior verified during release testing. The API validates every
+Sign-in uses PKCE and state; unsafe requests require same-origin checks. Refreshes use durable state shared by all replicas; see Durable browser sessions below. The API validates every
 bearer and owns lifecycle enforcement; hiding a button does not grant authority.
 
 ## Checks and browser evidence
@@ -96,5 +95,25 @@ sign in again. Switching the frontend alone does not migrate the backend identit
 inventory or the fleet's consumers. See `../docs/deployment.md` and
 `../docs/migration/` for the coordinated cutover and rollback evidence.
 
-Current component provenance and historical license notices remain in `vendor/`; `DESIGN.md` documents the shared
-visual system. `ADOPTING.md` is the original kit maintainer reference.
+`DESIGN.md` says how the console looks and why. `ADOPTING.md` is the original kit maintainer reference. The MIT notice
+for styles derived from the former kit stays in `vendor/`; the licence of the Allo font is `assets/fonts/allo/OFL.txt`.
+
+## Durable browser sessions
+
+`lib/server/refresh-store.ts` and `refresh-state.ts` hold the current session and a random refresh operation key before
+calling Accounts. A compare-and-set update prevents late responses from overwriting newer tokens or a saved sign-out.
+Existing sealed cookies are adopted atomically. Cookies remain HttpOnly and encrypted; server state is encrypted with
+`SESSION_SECRET`, with a separate purpose for each record. Keep that secret stable across deployments.
+
+Production requires either `REFRESH_STATE_TABLE` plus `REFRESH_STATE_REGION` (DynamoDB, consistent reads and conditional
+writes), or `REFRESH_STATE_PATH` on a durable, private local volume shared by all web processes on one host. Vercel
+requires DynamoDB; `REFRESH_STATE_ROLE_ARN` selects an app-specific Vercel OIDC role with GetItem/PutItem permissions.
+EC2 can use its instance role. Never share a development store with production. Development defaults to
+`.dev/refresh-state.sqlite`; its parent directory and database are private. Configure DynamoDB TTL on `expires`.
+
+Storage failures, transport failures, 5xx and recovery conflicts preserve the session and return a retryable error.
+Recovered absolute access-token expiry is respected, including zero remaining lifetime: the successor is saved before
+rotating again. Only a definitive `invalid_grant` ends the sign-in. Sign-out is saved before the cookie is cleared.
+Tests in `tests/refresh-recovery.test.ts` cover competing refreshes, process restart, lost replies, expired recovery,
+stale cookies, storage failure and sign-out racing a refresh. All replicas must use this protocol before traffic is
+switched; do not roll back to the old token-refresh code once these sessions are in use.

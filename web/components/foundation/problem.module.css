@@ -1,0 +1,8 @@
+.problem { display: grid; max-width: 32rem; min-height: 60vh; align-content: center; justify-items: center; gap: var(--space-group); margin: auto; padding: var(--space-page) var(--gutter); text-align: center; }
+.icon { display: grid; width: 3.25rem; height: 3.25rem; margin-bottom: var(--space-related); place-items: center; border: 1px solid var(--border); border-radius: var(--radius-panel); background: var(--surface-muted); color: var(--text-secondary); }
+.problem h1 { font: var(--display); letter-spacing: var(--display-tracking); }
+.problem p { color: var(--text-secondary); line-height: var(--leading-read); }
+.problem small { color: var(--text-muted); font: var(--hint); }
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-related); margin-top: var(--space-related); }
+.request { display: block; margin-top: var(--space-tight); color: var(--text-muted); font: var(--hint); overflow-wrap: anywhere; }
+.alertAction { display: block; margin-top: var(--space-group); }

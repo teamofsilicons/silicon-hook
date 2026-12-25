@@ -1,2 +1,1 @@
-import { LivePage } from "@/components/hook/events";
-export default LivePage;
+export { LivePage as default } from "@/components/hook/live";

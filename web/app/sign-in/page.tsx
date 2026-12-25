@@ -6,8 +6,8 @@
  */
 import type { Metadata } from "next";
 import { ArrowRight, CircleAlert, DoorOpen, LogOut, RefreshCw } from "lucide-react";
-import { BRAND_NAME, Wordmark } from "@/components/foundation/brand/app-mark";
-import { Action } from "@/components/site/action";
+import { ButtonLink } from "@teamofsilicons/silicon-ui/button-link";
+import { Wordmark } from "@/components/site/frame";
 import { appConfig } from "@/lib/app.config";
 import { getSession } from "@/lib/server/rsc";
 import { safeReturnPath } from "@/lib/server/session";
@@ -46,17 +46,17 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
     return (
       <main id="main" className={styles.page}>
         <div className={styles.column}>
-          <a href="/" className={styles.brand} aria-label={`${BRAND_NAME}, home`}><Wordmark /></a>
-          <section data-sq="surface" className={styles.card} aria-labelledby="sign-in-title">
-            <span className={styles.icon} data-sq="surface" aria-hidden="true"><DoorOpen size={24} strokeWidth={1.5} /></span>
+          <Wordmark />
+          <section className={styles.card} aria-labelledby="sign-in-title">
+            <span className={styles.icon} aria-hidden="true"><DoorOpen size={20} strokeWidth={2} /></span>
             <h1 id="sign-in-title" className={styles.title}>You cancelled signing in</h1>
             <p className={styles.lede}>
               Nothing was shared with {appConfig.name}, and you are not signed in. If that was a mistake, start again: you choose
               what to share on the way.
             </p>
             <div className={styles.actions}>
-              <Action href={start} size="lg" className={styles.cta}>Sign in to {appConfig.name}<ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" /></Action>
-              <Action href="/" size="lg" variant="ghost" className={styles.cta}>Back to the home page</Action>
+              <ButtonLink href={start} size="lg">Sign in to {appConfig.name}<ArrowRight size={16} strokeWidth={2} aria-hidden="true" /></ButtonLink>
+              <ButtonLink href="/" size="lg" variant="secondary">Back to the home page</ButtonLink>
             </div>
           </section>
         </div>
@@ -68,27 +68,27 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
   return (
     <main id="main" className={styles.page}>
       <div className={styles.column}>
-        <a href="/" className={styles.brand} aria-label={`${BRAND_NAME}, home`}><Wordmark /></a>
-        <section data-sq="surface" className={styles.card} aria-labelledby="sign-in-title">
+        <Wordmark />
+        <section className={styles.card} aria-labelledby="sign-in-title">
           <h1 id="sign-in-title" className={styles.title}>{reason === "session_ended" ? "Sign in again" : `Sign in to ${appConfig.name}`}</h1>
           <p className={styles.lede}>
             Use your Silicon Accounts account: Google, Apple, email or phone. New here? You can create one on the next page.
           </p>
           {message ? (
-            <p className={styles.notice} data-sq="surface" data-tone="danger" role="alert"><CircleAlert size={16} strokeWidth={1.75} aria-hidden="true" />{message}</p>
+            <p className={styles.notice} data-tone="danger" role="alert"><CircleAlert size={16} strokeWidth={2} aria-hidden="true" />{message}</p>
           ) : reason === "session_ended" ? (
-            <p className={styles.notice} data-sq="surface" role="status"><RefreshCw size={16} strokeWidth={1.75} aria-hidden="true" />Your sign-in to {appConfig.name} ended: you signed out somewhere else, or it was revoked. Sign in again to carry on where you were.</p>
+            <p className={styles.notice} role="status"><RefreshCw size={16} strokeWidth={2} aria-hidden="true" />Your sign-in to {appConfig.name} ended: you signed out somewhere else, or it was revoked. Sign in again to carry on where you were.</p>
           ) : signedOut ? (
-            <p className={styles.notice} data-sq="surface" role="status"><LogOut size={16} strokeWidth={1.75} aria-hidden="true" />You are signed out of {appConfig.name}. Your Silicon Accounts sign-in is untouched.</p>
+            <p className={styles.notice} role="status"><LogOut size={16} strokeWidth={2} aria-hidden="true" />You are signed out of {appConfig.name}. Your Silicon Accounts sign-in is untouched.</p>
           ) : null}
           {session && !error && !reason ? (
             <>
               <p className={styles.signedIn}>You are signed in as <strong>{session.account.display_name}</strong> ({session.account.id}).</p>
-              <Action href={back} size="lg" className={styles.cta}>Continue to {appConfig.name}<ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" /></Action>
-              <Action href={`/auth/sign-in?prompt=select_account&return_to=${encodeURIComponent(back)}`} size="lg" variant="ghost" className={styles.cta}>Use another account</Action>
+              <ButtonLink href={back} size="lg">Continue to {appConfig.name}<ArrowRight size={16} strokeWidth={2} aria-hidden="true" /></ButtonLink>
+              <ButtonLink href={`/auth/sign-in?prompt=select_account&return_to=${encodeURIComponent(back)}`} size="lg" variant="secondary">Use another account</ButtonLink>
             </>
           ) : (
-            <Action href={start} size="lg" className={styles.cta}>Continue with Silicon Accounts<ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" /></Action>
+            <ButtonLink href={start} size="lg">Continue with Silicon Accounts<ArrowRight size={16} strokeWidth={2} aria-hidden="true" /></ButtonLink>
           )}
           <p className={styles.fine}>
             {appConfig.name} keeps your sign-in on its server and never hands your tokens to the browser. Silicons sign in from the
