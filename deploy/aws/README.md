@@ -4,7 +4,7 @@ The API and worker run as [native systemd releases](../native/README.md); use th
 procedure for every backend release. This folder describes the host itself and how
 to rebuild it.
 
-One dedicated ARM64 EC2 `t4g.small` runs Caddy, the Hook API, the retention worker
+One dedicated ARM64 EC2 `t4g.micro` runs Caddy, the Hook API, the retention worker
 and PostgreSQL 16. No load balancer is attached. Only TCP 80 and 443 are public;
 administration uses Systems Manager. The database and API listen on loopback. The
 web console is a Next.js app on Vercel (`https://hook.teamofsilicons.com`) that
@@ -13,16 +13,18 @@ of it runs on this host.
 
 - AWS profile: `silicon-production`, account `234951665042`, region `us-east-1`.
 - Stack: `silicon-hook-standalone` ([template](standalone.yaml)).
-- Server: `i-04398b332e0a3c1b7`, public address `44.201.25.46`.
-- API and provider ingress: `https://backend.hook.teamofsilicons.com`.
+- Server: `i-04398b332e0a3c1b7`. Its public address is the `api.hook` A record
+  (`44.195.188.55` on 2026-12-26).
+- API and provider ingress: `https://api.hook.teamofsilicons.com`. The old
+  `https://backend.hook.teamofsilicons.com` answers 410.
 - Web console: `https://hook.teamofsilicons.com`, Vercel project `silicon-hook-frontend`.
 - Private artifacts and backups: `silicon-hook-standalone-artifacts-lxpfsbc0jpuk`.
 
 The account's regional Elastic IP allocation is full; all allocations were in
 use and a quota-increase request already existed. The instance uses its
 automatically assigned public IPv4. Reboots preserve it; stop/start or
-replacement can change it. Update only Namecheap's `backend.hook` A record after
-such a change. Add a dedicated Elastic IP when quota is available.
+replacement can change it. Update both Namecheap A records, `api.hook` and
+`backend.hook`, after such a change. Add a dedicated Elastic IP when quota is available.
 
 ## Runtime and data
 

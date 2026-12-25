@@ -46,6 +46,8 @@ Resources:
               - Effect: Allow
                 Action: s3:PutObject
                 Resource: !Sub '${Artifacts.Arn}/backups/*'
+        - {"PolicyDocument":{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"secretsmanager:GetSecretValue","Resource":"arn:aws:secretsmanager:us-east-1:234951665042:secret:silicon-hook/accounts-production/runtime-dFm0C6"},{"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::silicon-hook-standalone-artifacts-lxpfsbc0jpuk/parallel-accounts-20261010/hook/*"}]},"PolicyName":"AccountsParallelRuntime20261010"}
+        - {"PolicyDocument":{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:PutObject","Resource":"arn:aws:s3:::silicon-hook-standalone-artifacts-lxpfsbc0jpuk/parallel-accounts-20261010/hook/backups/*"}]},"PolicyName":"AccountsParallelBackups20261010"}
   Profile:
     Type: AWS::IAM::InstanceProfile
     Properties:
@@ -62,7 +64,7 @@ Resources:
     Type: AWS::EC2::Instance
     Properties:
       ImageId: !Ref ImageId
-      InstanceType: t4g.small
+      InstanceType: t4g.micro
       NetworkInterfaces:
         - DeviceIndex: '0'
           AssociatePublicIpAddress: true
