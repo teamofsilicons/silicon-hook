@@ -50,7 +50,7 @@ function SiliconCard({ entry: { silicon, access }, counted }: { entry: SiliconEn
         <span className={styles.name}><span>{nameOf(silicon)}</span>{access === "manage" || access === "view" ? <Badge size="sm">{accessNoun(access)}</Badge> : null}</span>
         {counted ? (
           <span className={styles.detail}>
-            {!hooks ? "\u00a0" : !hooks.length ? "No hooks yet" : <>{hooks.length} {hooks.length === 1 ? "hook" : "hooks"}{last ? <> · <LocalTime value={last} relative /></> : null}</>}
+            {!hooks ? "\u00a0" : !hooks.length ? "No hooks" : <>{hooks.length} {hooks.length === 1 ? "hook" : "hooks"}{last ? <> · <LocalTime value={last} relative /></> : null}</>}
           </span>
         ) : null}
       </span>

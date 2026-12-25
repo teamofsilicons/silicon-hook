@@ -10,7 +10,7 @@ test("a custodian manages hooks, inspects real signed and blocked deliveries, an
   await signIn(page, runAccounts().carbon.email);
   const silicon = JSON.parse(readFileSync("test-results/.auth/silicon.json", "utf8"));
   // Home shows the Silicon's card; it opens the Silicon's hooks.
-  await page.getByRole("main").getByRole("link", {name: /No hooks yet/}).click();
+  await page.getByRole("main").getByRole("link", {name: /No hooks/}).click();
   await expect(page).toHaveURL(/\/hooks$/);
   await expect(page.getByRole("button", {name: "New hook", exact: true})).toBeVisible();
   await page.getByRole("button", {name: "New hook", exact: true}).click();
