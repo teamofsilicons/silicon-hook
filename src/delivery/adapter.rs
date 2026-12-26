@@ -4,7 +4,9 @@
 //!   (`HOOK_TING_APP_ID`, `ting` by default; scopes `tings.send` and
 //!   `tings.read`). Hook keeps each proof and
 //!   its rotating refresh token in memory, refreshes single-flight shortly
-//!   before expiry, and issues a new proof when a refresh is refused.
+//!   before expiry, and issues a new proof when a refresh is refused. A refresh
+//!   token is used once: after a refresh with an unknown result, the next
+//!   attempt asks for a new proof.
 //! - Enrolling a recipient uses a User verification proof (scope
 //!   `subscriptions.register`) issued from the caller's own Hook access token while
 //!   the request is live; it is used once and never stored.
@@ -179,10 +181,12 @@ impl ProofCache {
         receiving_app: &str,
         scope: &'static str,
     ) -> Result<SecretString, AccountsError> {
+        // Taken out before the call, so no failure, not even a call that is cut
+        // off, lets the same refresh token be presented again.
         if let Some(refresh) = state
             .proof
-            .as_ref()
-            .and_then(|cached| cached.refresh.clone())
+            .as_mut()
+            .and_then(|cached| cached.refresh.take())
         {
             match accounts.refresh_proof(refresh.expose_secret()).await {
                 Ok(issued) => {
@@ -361,10 +365,16 @@ impl TingAdapter {
 }
 
 #[cfg(test)]
-mod pause_tests {
-    use std::time::Duration;
+mod tests {
+    use anyhow::{Result, anyhow};
+    use serde_json::{Value, json};
+    use wiremock::{
+        Mock, MockServer, ResponseTemplate,
+        matchers::{body_partial_json, header, method, path},
+    };
 
-    use super::proof_pause;
+    use super::*;
+    use crate::{config::AccountsSettings, test_accounts};
 
     #[test]
     fn proof_requests_pause_longer_after_each_failure_up_to_five_minutes() {
@@ -374,5 +384,97 @@ mod pause_tests {
             [30, 30, 60, 120, 240, 300, 300]
         );
         assert_eq!(proof_pause(u32::MAX), Duration::from_secs(300));
+    }
+
+    fn proof(serial: u8, lasts: time::Duration) -> Result<Value> {
+        let expires = (OffsetDateTime::now_utc() + lasts)
+            .format(&time::format_description::well_known::Rfc3339)?;
+        Ok(json!({
+            "proof_id": format!("proof-{serial}"), "kind": "app_verification",
+            "proof_token": format!("sap_{serial}"), "proof_refresh_token": format!("sapr_{serial}"),
+            "expires_at": expires, "issuing_app": "hook", "receiving_app": "ting",
+            "user": null, "scopes": [SEND_SCOPE],
+        }))
+    }
+
+    /// Ting takes one send, and only with this proof.
+    async fn takes(ting: &MockServer, serial: u8, key: &str) {
+        Mock::given(method("POST"))
+            .and(path("/v1/tings"))
+            .and(header("authorization", format!("Bearer sap_{serial}")))
+            .and(body_partial_json(json!({"key": key})))
+            .respond_with(ResponseTemplate::new(202).set_body_json(json!({
+                "id": format!("msg_{key}"), "key": key, "status": "accepted", "silent": false,
+                "created_at": "2026-10-10T00:00:00Z",
+            })))
+            .expect(1)
+            .mount(ting)
+            .await;
+    }
+
+    fn body(key: &str) -> Result<Vec<u8>> {
+        Ok(serde_json::to_vec(&json!({
+            "key": key, "type": "hook.webhookReceived", "for": "SCos1",
+            "data": {"type": "new_event", "data": {}},
+        }))?)
+    }
+
+    /// Trying the same renewal again and again would hold up every send until
+    /// the program restarts.
+    #[tokio::test]
+    async fn a_renewal_with_an_unexpected_answer_is_followed_by_a_new_proof() -> Result<()> {
+        let (accounts, ting) = (MockServer::start().await, MockServer::start().await);
+        // The first proof ends so soon that the second send has to renew it.
+        for (serial, minutes) in [(1, 0), (2, 30)] {
+            Mock::given(method("POST"))
+                .and(path("/v1/proofs/app-verification"))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .set_body_json(proof(serial, time::Duration::minutes(minutes))?),
+                )
+                .up_to_n_times(1)
+                .expect(1)
+                .mount(&accounts)
+                .await;
+        }
+        Mock::given(method("POST"))
+            .and(path("/v1/proofs/refresh"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"surprise": true})))
+            .expect(1)
+            .mount(&accounts)
+            .await;
+        takes(&ting, 1, "first").await;
+        takes(&ting, 2, "second").await;
+
+        let gateway = AccountsGateway::new(&AccountsSettings {
+            backend_url: accounts.uri().parse()?,
+            issuer: Some(test_accounts::ISSUER.to_owned()),
+            app_id: test_accounts::APP_ID.to_owned(),
+            app_secret: SecretString::from(test_accounts::APP_SECRET),
+            webhook_secrets: vec![SecretString::from(test_accounts::WEBHOOK_SECRET)],
+            request_timeout: Duration::from_secs(5),
+        })
+        .map_err(|error| anyhow!("{error}"))?;
+        let client = TingClient::new(&ting.uri(), Duration::from_secs(5))
+            .map_err(|error| anyhow!("{error}"))?;
+        let adapter = TingAdapter::new(client, gateway, TING_APP_ID);
+
+        adapter.send(&body("first")?).await?;
+        let failed = adapter.send(&body("second")?).await;
+        assert!(
+            matches!(
+                failed,
+                Err(DeliveryError::Proof(AccountsError::Unavailable(_)))
+            ),
+            "{failed:?}"
+        );
+        let paused = adapter.send(&body("second")?).await;
+        assert!(
+            matches!(paused, Err(DeliveryError::ProofPaused { .. })),
+            "{paused:?}"
+        );
+        adapter.inner.send.state.lock().await.paused_until = Some(Instant::now());
+        adapter.send(&body("second")?).await?;
+        Ok(())
     }
 }
