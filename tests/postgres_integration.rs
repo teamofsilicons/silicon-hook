@@ -206,7 +206,7 @@ fn standard_webhook_headers(
         body,
     ]
     .concat();
-    let mut mac = <Hmac<Sha256> as hmac::Mac>::new_from_slice(secret.as_str().as_bytes())
+    let mut mac = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(secret.as_str().as_bytes())
         .context("HMAC accepts any key length")?;
     mac.update(&payload);
     let signature = STANDARD.encode(mac.finalize().into_bytes());
@@ -618,7 +618,7 @@ async fn provider_specific_expressions_verify_github_style_signatures() -> Resul
         "a supplied secret is echoed once"
     );
     let body = br#"{"ref":"refs/heads/main"}"#;
-    let mut mac = <Hmac<Sha256> as hmac::Mac>::new_from_slice(b"gh-provider-secret")
+    let mut mac = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(b"gh-provider-secret")
         .context("HMAC accepts any key length")?;
     mac.update(body);
     let signature = hex::encode(mac.finalize().into_bytes());
@@ -1096,7 +1096,7 @@ async fn connecting_the_accounts_hook_is_idempotent_and_verifies_accounts_signin
     let body = br#"{"event_id":"evt_01","type":"account.updated","data":{}}"#;
     let timestamp = "1700000000";
     let signed = |secret: &str| -> Result<String> {
-        let mut mac = <Hmac<Sha256> as hmac::Mac>::new_from_slice(secret.as_bytes())
+        let mut mac = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(secret.as_bytes())
             .context("HMAC accepts any key length")?;
         mac.update(format!("{timestamp}.").as_bytes());
         mac.update(body);

@@ -309,7 +309,7 @@ fn decode_candidate(candidate: &str, encoding: SignatureEncoding) -> Option<Vec<
 
 macro_rules! hmac_tag {
     ($digest:ty, $secret:expr, $payload:expr) => {{
-        let mut mac = <Hmac<$digest> as hmac::Mac>::new_from_slice($secret).ok()?;
+        let mut mac = <Hmac<$digest> as hmac::KeyInit>::new_from_slice($secret).ok()?;
         mac.update($payload);
         mac.finalize().into_bytes().to_vec()
     }};
@@ -419,7 +419,7 @@ mod tests {
     }
 
     fn hmac_sha256(secret: &[u8], payload: &[u8]) -> Vec<u8> {
-        let mut mac = <Hmac<Sha256> as hmac::Mac>::new_from_slice(secret)
+        let mut mac = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(secret)
             .unwrap_or_else(|_| unreachable!("HMAC accepts any key length"));
         mac.update(payload);
         mac.finalize().into_bytes().to_vec()
@@ -597,7 +597,7 @@ mod tests {
     }
 
     #[test]
-    fn ed25519_ecdsa_and_rsa_signatures_verify_with_public_keys()
+    fn ed25519_and_ecdsa_signatures_verify_with_public_keys()
     -> Result<(), Box<dyn std::error::Error>> {
         let body = b"asymmetric payload";
 
@@ -655,35 +655,6 @@ mod tests {
         )?;
         assert_eq!(
             verify(&p256_config, &p256_raw, HOOK, &p256_material),
-            VerificationOutcome::Verified
-        );
-
-        let mut rng = rsa::rand_core::OsRng;
-        let rsa_private = rsa::RsaPrivateKey::new(&mut rng, 2_048)?;
-        let rsa_config = SignatureConfig {
-            algorithm: SignatureAlgorithm::RsaSha256,
-            payload: Expression::parse("request.raw_body_bytes")?,
-            signature: Expression::parse(r#"request.headers["x-signature"]"#)?,
-            signature_encoding: SignatureEncoding::Base64,
-            secret_encoding: SecretEncoding::Utf8,
-            public_key: Some(
-                rsa_private
-                    .to_public_key()
-                    .to_public_key_pem(rsa::pkcs8::LineEnding::LF)?,
-            ),
-        };
-        let rsa_signing = rsa::pkcs1v15::SigningKey::<Sha256>::new(rsa_private);
-        let rsa_signature: rsa::pkcs1v15::Signature = rsa_signing.sign(body);
-        let rsa_request = request(
-            &[(
-                "x-signature",
-                &STANDARD.encode(rsa::signature::SignatureEncoding::to_bytes(&rsa_signature)),
-            )],
-            body,
-        )?;
-        let rsa_material = rsa_config.material(None)?;
-        assert_eq!(
-            verify(&rsa_config, &rsa_request, HOOK, &rsa_material),
             VerificationOutcome::Verified
         );
         Ok(())

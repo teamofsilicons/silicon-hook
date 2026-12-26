@@ -15,6 +15,8 @@ use super::config::SignatureAlgorithm;
 
 /// Smallest RSA modulus Hook accepts, in bits.
 pub const MIN_RSA_MODULUS_BITS: usize = 2_048;
+/// Largest RSA modulus Hook accepts, in bits.
+const MAX_RSA_MODULUS_BITS: usize = 4_096;
 /// Largest public-key material accepted from a caller, in bytes.
 pub const MAX_PUBLIC_KEY_BYTES: usize = 16 * 1024;
 
@@ -49,7 +51,7 @@ pub enum PublicKey {
     /// ECDSA P-256 verifying key.
     EcdsaP256(p256::ecdsa::VerifyingKey),
     /// RSA public key for PKCS#1 v1.5 signatures.
-    Rsa(rsa::RsaPublicKey),
+    Rsa(rsa::PublicKey),
 }
 
 impl PublicKey {
@@ -122,20 +124,24 @@ fn parse_p256(material: &str) -> Result<PublicKey, PublicKeyError> {
 
 fn parse_rsa(material: &str) -> Result<PublicKey, PublicKeyError> {
     let key = if material.contains("BEGIN RSA PUBLIC KEY") {
-        rsa::RsaPublicKey::from_pkcs1_pem(material).map_err(|_| PublicKeyError::Malformed)?
+        rsa::PublicKey::from_pkcs1_pem(material).map_err(|_| PublicKeyError::Malformed)?
     } else if is_pem(material) {
-        rsa::RsaPublicKey::from_public_key_pem(material).map_err(|_| PublicKeyError::Malformed)?
+        rsa::PublicKey::from_public_key_pem(material).map_err(|_| PublicKeyError::Malformed)?
     } else {
         let bytes = decode_raw(material)?;
-        match rsa::RsaPublicKey::from_public_key_der(&bytes) {
+        match rsa::PublicKey::from_public_key_der(&bytes) {
             Ok(key) => key,
             Err(_) => {
-                rsa::RsaPublicKey::from_pkcs1_der(&bytes).map_err(|_| PublicKeyError::Malformed)?
+                rsa::PublicKey::from_pkcs1_der(&bytes).map_err(|_| PublicKeyError::Malformed)?
             }
         }
     };
-    if key.size().saturating_mul(8) < MIN_RSA_MODULUS_BITS {
+    let modulus_bits = key.size().saturating_mul(8);
+    if modulus_bits < MIN_RSA_MODULUS_BITS {
         return Err(PublicKeyError::WeakRsaKey);
+    }
+    if modulus_bits > MAX_RSA_MODULUS_BITS {
+        return Err(PublicKeyError::Malformed);
     }
     Ok(PublicKey::Rsa(key))
 }
@@ -210,7 +216,7 @@ mod tests {
         let signing = p256::ecdsa::SigningKey::from_bytes(&[9; 32].into())?;
         let verifying = *signing.verifying_key();
         let pem = verifying.to_public_key_pem(rsa::pkcs8::LineEnding::LF)?;
-        let point = verifying.to_encoded_point(true);
+        let point = verifying.to_sec1_point(true);
 
         let PublicKey::EcdsaP256(from_pem) =
             PublicKey::parse(SignatureAlgorithm::EcdsaSha256, &pem)?
@@ -227,20 +233,6 @@ mod tests {
         assert_eq!(from_pem, verifying);
         assert_eq!(from_point, verifying);
         assert!(!PublicKey::EcdsaP256(from_pem).to_spki_der()?.is_empty());
-        Ok(())
-    }
-
-    #[test]
-    fn rsa_rejects_short_moduli() -> Result<(), Box<dyn std::error::Error>> {
-        let mut rng = rsa::rand_core::OsRng;
-        let weak = rsa::RsaPrivateKey::new(&mut rng, 1_024)?;
-        let weak_pem = weak
-            .to_public_key()
-            .to_public_key_pem(rsa::pkcs8::LineEnding::LF)?;
-        assert_eq!(
-            PublicKey::parse(SignatureAlgorithm::RsaSha256, &weak_pem).err(),
-            Some(PublicKeyError::WeakRsaKey)
-        );
         Ok(())
     }
 }

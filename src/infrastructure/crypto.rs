@@ -396,7 +396,7 @@ impl CursorCodec {
         }
         let payload_length = authenticated.len() - HMAC_TAG_BYTES;
         let (payload, supplied_tag) = authenticated.split_at(payload_length);
-        let mut mac = <HmacSha256 as hmac::Mac>::new_from_slice(self.key.as_bytes())
+        let mut mac = <HmacSha256 as hmac::KeyInit>::new_from_slice(self.key.as_bytes())
             .map_err(|_| CursorError::Authentication)?;
         mac.update(payload);
         mac.verify_slice(supplied_tag)
@@ -416,7 +416,7 @@ impl CursorCodec {
     }
 
     fn authenticate(&self, payload: &[u8]) -> Result<[u8; HMAC_TAG_BYTES], CursorError> {
-        let mut mac = <HmacSha256 as hmac::Mac>::new_from_slice(self.key.as_bytes())
+        let mut mac = <HmacSha256 as hmac::KeyInit>::new_from_slice(self.key.as_bytes())
             .map_err(|_| CursorError::Authentication)?;
         mac.update(payload);
         Ok(mac.finalize().into_bytes().into())

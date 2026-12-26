@@ -18,6 +18,8 @@ mod config;
 mod eval;
 mod keys;
 mod lexer;
+#[cfg(test)]
+mod openssl_vectors;
 mod parser;
 mod value;
 mod verify;

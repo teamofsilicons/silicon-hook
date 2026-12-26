@@ -122,6 +122,9 @@ ignored by git.
 - Sends for a deleted hook stop. Restoring the hook resumes them.
 - `hook receiving register` says when required delivery is still off and prints
   the `ting` command that turns it on.
+- `silicon-accounts-client` 0.9.1 and current signature packages clear
+  RUSTSEC-2026-0620, RUSTSEC-2026-0387 and RUSTSEC-2023-0071. Sign-ins, saved
+  Silicon keys and hook signature settings work as before.
 
 ### 1.1.2
 

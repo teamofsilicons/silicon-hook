@@ -684,7 +684,8 @@ async fn introspection_must_confirm_both_access_token_type_and_hook_client() -> 
     .enumerate()
     {
         let token = api.accounts.sign(&json!({"iss":api.accounts.url,"aud":"hook",
-            "sub":"SCos1","id":"si:cos","kind":"silicon","exp":now+600,"iat":now,"jti":i.to_string()}));
+            "sub":"SCos1","id":"si:cos","kind":"silicon","exp":now+600,"iat":now,"jti":i.to_string(),
+            "mid":"hook:SCos1","fid":"f-SCos1"}));
         api.accounts.set_introspection(reply);
         let (status, _) = api
             .call(Method::GET, "/api/v3/auth/status", Some(&token), None)

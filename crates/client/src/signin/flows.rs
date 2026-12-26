@@ -127,8 +127,8 @@ impl SignIn {
             )
             .into());
         }
-        // `silicon-accounts-client` 0.4.0 on crates.io has no public-client SLT
-        // exchange yet; this is the same form POST its later releases send.
+        // The same form POST as `exchange_slt_public_client`, sent directly so an
+        // unreadable answer to an accepted token is reported as a spent token.
         let response = self
             .post_form(
                 &["v1", "oauth", "token"],
@@ -177,8 +177,8 @@ impl SignIn {
     /// # Errors
     /// Failures to reach Silicon Accounts and refusals.
     pub async fn revoke(&self, refresh_token: &str) -> Result<()> {
-        // `revoke_public_client` in silicon-accounts-client 0.4.0 accepts only
-        // Silicon Accounts' own client ids, so the form POST is sent directly.
+        // `revoke_public_client` in silicon-accounts-client accepts only Silicon
+        // Accounts' own client ids, so the form POST is sent directly.
         let token = refresh_token.trim();
         let hint = if token.starts_with("sar_") {
             "refresh_token"
