@@ -108,14 +108,17 @@ Left out: messages to live connections, because Hook has none.
   `X-Forwarded-For`, and the sender is the last address there that is in none of them. An address inside
   these networks is never counted or blocked, also when the header is missing or broken. **Without this
   setting Hook takes the load balancer for the sender of every webhook**: twenty with a wrong signature,
-  from anybody, then block all webhooks of a hook for a day.
+  from anybody, then block all webhooks of a hook for a day. That is why the server does not start in
+  production when both this and the next one are missing.
 - `HOOK_TRUSTED_PROXY_HOPS` is the older way, a number of proxies. Today's server uses it. It is not read
   when the networks are set.
 - **`SILICON_TING_BACKEND_URL`**: without it Hook delivers nothing. It says so in its log and in
   `/readyz`, but it is ready.
-- **`HOOK_CONCURRENCY_LIMIT`** is 48. One webhook of the largest size (1 MB) needs about four times
-  that in memory while it is saved, so 48 of them stay under 200 MB, and the pod may use 256 MB. The
-  others wait a moment. `/healthz` and `/readyz` never wait.
+- **`HOOK_CONCURRENCY_LIMIT`** is 256: so many requests are worked on at a time. A webhook over 64 KB has
+  its own, fewer places, because it needs about four times its size in memory while it is saved. At most
+  48 of them arrive at once and 16 are worked on, so everything together stays under 210 MB of the 256 MB
+  that a pod may use. The others wait a moment. A slow or large upload never holds up a small webhook,
+  and `/healthz` and `/readyz` never wait. The numbers are in `src/api/places.rs`.
 - **`HOOK_ENCRYPTION_KEYS`** must be exactly the key that is in use today. Without it, no saved
   signing secret can be read.
 

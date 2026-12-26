@@ -114,5 +114,5 @@ can be restored for 45 days.
   so going back that far can mean restoring a backup.
 - After `SIGTERM` the server still accepts requests for five seconds, while `/readyz` already
   says 503. Set `HOOK_SHUTDOWN_DRAIN_SECONDS=0` if that is in your way.
-- All requests of one process share `HOOK_CONCURRENCY_LIMIT` (48). Before December 2026 each
-  address had a limit of its own.
+- A process works on `HOOK_CONCURRENCY_LIMIT` (256) requests at a time. Bodies over 64 KiB have their
+  own, fewer places, and a request takes a place only when its body has arrived (`api/places.rs`).

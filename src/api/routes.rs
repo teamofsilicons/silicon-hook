@@ -9,12 +9,15 @@ use axum::{
     routing::{any, get, post, put},
 };
 use http::header;
-use tokio::sync::Semaphore;
 use tower_http::{
     catch_panic::CatchPanicLayer, sensitive_headers::SetSensitiveRequestHeadersLayer,
 };
 
-use super::{accounts, handlers, middleware, state::ApiState};
+use super::{
+    accounts, handlers, middleware,
+    places::{self, Places},
+    state::ApiState,
+};
 use crate::{config::ServerSettings, error::AppError};
 
 const WEBHOOK_BODY_LIMIT: usize = 1024 * 1024;
@@ -67,6 +70,10 @@ pub(super) fn router(state: ApiState, settings: &ServerSettings) -> Router {
         .route("/api/v2/{*rest}", any(retired_api_version));
 
     let readiness = state.readiness.clone();
+    let largest_body = WEBHOOK_BODY_LIMIT
+        .max(settings.max_ingress_body_bytes)
+        .max(settings.max_management_body_bytes);
+    let places = Arc::new(Places::new(settings.concurrency_limit, largest_body));
     system
         .merge(versioned_router("/api/v3", settings))
         .merge(webhook)
@@ -85,8 +92,8 @@ pub(super) fn router(state: ApiState, settings: &ServerSettings) -> Router {
             header::COOKIE,
         ]))
         .layer(axum_middleware::from_fn_with_state(
-            Arc::new(Semaphore::new(settings.concurrency_limit)),
-            middleware::limit_concurrency,
+            places,
+            places::take_a_place,
         ))
         .layer(axum_middleware::from_fn_with_state(
             settings.request_timeout,

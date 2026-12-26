@@ -44,11 +44,9 @@ const MAX_TRUSTED_PROXY_HOPS: u8 = 8;
 /// Set by the infrastructure for every app.
 const TRUSTED_NETWORKS: &str = "TRUSTED_PROXY_NETWORKS";
 const MAX_THREADS: usize = 64;
-/// Requests one copy works on at the same time. A request with the largest
-/// webhook body holds about four copies of its 1 MiB while it is stored, so 48
-/// of them stay under 200 MiB: a copy then fits a 256 MiB limit even at its
-/// worst. More would not be faster, because they share few database connections.
-const DEFAULT_CONCURRENCY_LIMIT: &str = "48";
+/// Requests one copy works on at the same time, except those with a large body:
+/// `api::places` has the numbers and what they mean for the memory.
+const DEFAULT_CONCURRENCY_LIMIT: &str = "256";
 /// Database logins the grants are written for, unless a setting names others.
 const DEFAULT_API_ROLE: &str = "silicon_hook_api";
 const DEFAULT_WORKER_ROLE: &str = "silicon_hook_worker";
@@ -74,6 +72,28 @@ pub struct ApiSettings {
     pub policy: PolicySettings,
     /// Variables that are set but no longer read, with what replaced them.
     pub obsolete_variables: Vec<String>,
+    /// Whether a setting says what stands in front of Hook, even if it says
+    /// that nothing does.
+    pub proxies_are_named: bool,
+}
+
+impl ApiSettings {
+    /// Refuses settings that leave open what stands in front of Hook. Behind a
+    /// load balancer, a forgotten setting makes Hook take it for the sender of
+    /// every webhook, and nobody notices until webhooks are refused.
+    ///
+    /// # Errors
+    ///
+    /// Returns which settings are missing.
+    pub fn require_named_proxies(&self) -> Result<(), SettingsError> {
+        if self.proxies_are_named {
+            return Ok(());
+        }
+        Err(invalid(
+            TRUSTED_NETWORKS,
+            "is missing: set it to the networks of the load balancer in front of Hook, or set HOOK_TRUSTED_PROXY_HOPS (0 if nothing is in front)",
+        ))
+    }
 }
 
 /// Fully validated settings required by the maintenance worker process.
@@ -442,6 +462,9 @@ impl ApiSettings {
             ting,
             policy,
             obsolete_variables,
+            proxies_are_named: [TRUSTED_NETWORKS, "HOOK_TRUSTED_PROXY_HOPS"]
+                .into_iter()
+                .any(|name| source.optional(name).is_some()),
         })
     }
 }
@@ -1832,6 +1855,29 @@ mod tests {
             );
         }
         Ok(())
+    }
+
+    #[test]
+    fn what_stands_in_front_of_hook_has_to_be_named() -> Result<(), SettingsError> {
+        let mut environment = valid_api_environment("production");
+        environment.0.remove("HOOK_TRUSTED_PROXY_HOPS");
+        environment
+            .0
+            .insert("TRUSTED_PROXY_NETWORKS", String::new());
+        let forgotten = ApiSettings::load(&environment)?.require_named_proxies();
+        assert!(forgotten.is_err_and(|error| {
+            let error = error.to_string();
+            error.contains("TRUSTED_PROXY_NETWORKS") && error.contains("HOOK_TRUSTED_PROXY_HOPS")
+        }));
+        environment
+            .0
+            .insert("HOOK_TRUSTED_PROXY_HOPS", "0".to_owned());
+        ApiSettings::load(&environment)?.require_named_proxies()?;
+        environment.0.remove("HOOK_TRUSTED_PROXY_HOPS");
+        environment
+            .0
+            .insert("TRUSTED_PROXY_NETWORKS", "10.0.0.0/16".to_owned());
+        ApiSettings::load(&environment)?.require_named_proxies()
     }
 
     #[test]

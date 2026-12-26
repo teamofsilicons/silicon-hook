@@ -1,9 +1,6 @@
 //! Cross-cutting HTTP request policy and error normalization.
 
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use axum::{
     extract::{MatchedPath, Request, State},
@@ -11,7 +8,6 @@ use axum::{
     response::{IntoResponse as _, Response},
 };
 use http::{HeaderName, Method, header};
-use tokio::sync::Semaphore;
 use tower::{Layer as _, ServiceExt as _};
 use tower_http::cors::{Any, CorsLayer};
 use tracing::{Instrument as _, info_span};
@@ -173,21 +169,6 @@ fn prevent_shared_caching(response: &mut Response) {
     );
 }
 
-/// Works on a fixed number of requests at a time, whatever they ask for. The
-/// health addresses never wait: a busy copy is not a broken one.
-pub(super) async fn limit_concurrency(
-    State(places): State<Arc<Semaphore>>,
-    request: Request,
-    next: Next,
-) -> Response {
-    let _place = if is_health_path(request.uri().path()) {
-        None
-    } else {
-        places.acquire().await.ok()
-    };
-    next.run(request).await
-}
-
 /// Tells clients with a kept connection to open a new one, which then reaches
 /// another copy. HTTP/2 has its own way, which the server uses when it stops
 /// listening.
@@ -206,7 +187,7 @@ pub(super) async fn close_connections_while_stopping(
     response
 }
 
-fn is_health_path(path: &str) -> bool {
+pub(super) fn is_health_path(path: &str) -> bool {
     matches!(path, "/healthz" | "/readyz")
 }
 

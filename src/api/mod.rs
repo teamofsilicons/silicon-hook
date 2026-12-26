@@ -8,6 +8,7 @@ mod dto;
 mod extractors;
 mod handlers;
 mod middleware;
+mod places;
 mod routes;
 mod scope;
 mod state;

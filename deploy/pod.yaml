@@ -25,7 +25,7 @@ env:
   HOOK_THREADS: Threads of one copy. Default 2
   HOOK_DATABASE_MAX_CONNECTIONS: Database connections of one server copy. Default 5
   HOOK_WORKER_DATABASE_MAX_CONNECTIONS: Database connections of one worker. Default 2
-  HOOK_CONCURRENCY_LIMIT: Requests one copy works on at the same time. Default 48
+  HOOK_CONCURRENCY_LIMIT: Requests one copy works on at the same time, except large ones. Default 256
   HOOK_SHUTDOWN_TIMEOUT_SECONDS: The one deadline for stopping. Default 25
   HOOK_SHUTDOWN_DRAIN_SECONDS: How much of it a stopping copy still accepts requests. Default 5
   HOOK_LOG_FILTER: What is logged. Default silicon_hook=info,tower_http=info

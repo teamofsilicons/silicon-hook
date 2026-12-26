@@ -16,6 +16,7 @@ import os
 import re
 import secrets
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -39,7 +40,7 @@ STOP_LIMIT = 25
 CERTIFICATES = "/certificates"
 TLS = f"?sslmode=verify-full&sslrootcert={CERTIFICATES}/rds.pem"
 # Every check has to run: a test that tested nothing is a failure.
-CHECKS = 14 + WITH_API_TEST
+CHECKS = 15 + WITH_API_TEST
 SILICON, CUSTODIAN, STRANGER = "SPodCos1", "CPodAlice1", "CPodBob1"
 
 results = []
@@ -457,6 +458,18 @@ def strict_logins(pod, neighbour_settings):
     attempt("serve", "worker", 503, "lacks required table privileges")
     attempt("worker", "api", 503, "lacks required table privileges")
     attempt("worker", "postgres", 503, "is a superuser")
+    # A forgotten load balancer would count every wrong webhook against it.
+    settings = environment("serve", known, pod)
+    del settings["TRUSTED_PROXY_NETWORKS"]
+    start("strict", ["serve"], settings)
+    try:
+        code, _ = wait_exit("strict", 10)
+        output = logs("strict").strip()
+        check(code != 0 and "TRUSTED_PROXY_NETWORKS" in output and "HOOK_TRUSTED_PROXY_HOPS" in output,
+              f"without a setting for the load balancer it ended with {code}: {output[-1000:]}")
+        said.append("serve without a setting for the load balancer does not start: " + json.loads(output.splitlines()[-1])["error"][:200])
+    finally:
+        remove("strict")
     return "\n        ".join(said)
 
 
@@ -738,6 +751,43 @@ def rush(ingress, accepted):
     return f"240 webhooks of 1 MiB, 120 at a time: all accepted. Memory afterwards: {usage('copy-1')}"
 
 
+@point("slow uploads: small webhooks and API calls keep moving")
+def slow_uploads(token, ingress, accepted):
+    port, open_uploads = ports[COPY_1], []
+
+    def upload(length):
+        connection = socket.create_connection(("127.0.0.1", port), timeout=30)
+        connection.sendall(f"POST {ingress} HTTP/1.1\r\nHost: hook\r\nX-Forwarded-For: 203.0.113.50\r\n"
+                           f"Content-Length: {length}\r\n\r\nx".encode())
+        open_uploads.append(connection)
+
+    try:
+        for _ in range(100):
+            upload(1024 * 1024)
+        for _ in range(100):
+            upload(2000)
+        time.sleep(1)
+        slowest = 0
+        for number in range(40):
+            begun = time.monotonic()
+            if number % 2:
+                status, body = call(COPY_1, "POST", ingress, {"small": number})
+            else:
+                status, body = call(COPY_1, "GET", f"/api/v3/silicons/{SILICON}/hooks", token=token)
+            slowest = max(slowest, time.monotonic() - begun)
+            check(status == 200, f"a small request answered {status}: {body}")
+        accepted[0] += 20
+        check(slowest < 1, f"a small request took {slowest:.1f} s")
+    finally:
+        for connection in open_uploads:
+            connection.close()
+    status, body = call(COPY_1, "POST", ingress, b"x" * (1024 * 1024), headers={"Content-Type": "application/octet-stream"})
+    check(status == 200, f"a large webhook afterwards answered {status}: {body}")
+    accepted[0] += 1
+    each_once(accepted[0])
+    return f"100 uploads of 1 MiB and 100 small ones left open; 40 small requests meanwhile, the slowest {slowest * 1000:.0f} ms"
+
+
 def usage(name):
     return docker("stats", "--no-stream", "--format", "{{.MemUsage}}, {{.CPUPerc}} of one processor", f"{RUN}-{name}").stdout.strip()
 
@@ -824,6 +874,7 @@ def main():
     if restart(copies, {**settings["migrate"], "HOOK_ENVIRONMENT": "development"}, token, hook, before):
         idle(settings["worker"])
         rush(ingress, accepted)
+        slow_uploads(token, ingress, accepted)
         if WITH_API_TEST:
             api_test({**settings["serve"], **test_only})
 

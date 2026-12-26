@@ -58,6 +58,9 @@ fn main() -> ExitCode {
 fn serve() -> anyhow::Result<()> {
     let settings = ApiSettings::from_env()?;
     logging::init(&settings.process)?;
+    if settings.process.environment.is_production() {
+        settings.require_named_proxies()?;
+    }
     let login = login_rule(&settings.process);
     runtime::build(settings.process.threads)?.block_on(api::serve(settings, login))
 }
