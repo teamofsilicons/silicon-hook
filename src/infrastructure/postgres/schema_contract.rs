@@ -26,6 +26,8 @@ const REQUIRED_COLUMNS: &[&str] = &[
     "hook_private.ting_outbox.accepted_at|timestamp with time zone|false",
     "hook_private.ting_outbox.ting_id|text|false",
     "hook_private.ting_outbox.silent|boolean|false",
+    "hook_private.accounts_lookup_budget.window_started_at|timestamp with time zone|true",
+    "hook_private.accounts_lookup_budget.used|integer|true",
     "hook_private.contract_versions.environment_id|uuid|true",
     "hook_private.contract_versions.status|text|true",
     "hook.hooks.environment_id|uuid|true",
