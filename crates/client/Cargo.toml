@@ -1,6 +1,6 @@
 [package]
 name = "silicon-hook-client"
-version = "1.1.4"
+version = "1.1.5"
 edition = "2024"
 rust-version = "1.98"
 description = "Stateless Rust client for Silicon Hook: a Silicon's signed provider webhooks, Silicon Accounts sign-in for Hook, and event references delivered through Ting"
@@ -19,9 +19,7 @@ subtle = "2.6.1"
 reqwest = { version = "0.13.4", default-features = false, features = ["form", "json", "rustls", "query"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.145"
-# 0.10.0, taken from its commit until it is published: it calls Accounts at its own
-# backend address. Then this becomes a version again and deny.toml loses its exception.
-silicon-accounts-client = { version = "0.10.0", git = "https://github.com/teamofsilicons/silicon-accounts", rev = "595da90ad98bf89e1e59ab2104083524ed0bb684" }
+silicon-accounts-client = "0.10.0"
 thiserror = "2.0.17"
 time = { version = "0.3.55", features = ["formatting", "parsing", "serde"] }
 tokio = { version = "1.53.1", features = ["sync", "time"] }
