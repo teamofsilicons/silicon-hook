@@ -336,7 +336,8 @@ Processing order:
    account's hooks `410 account_deleted`.
 2. Check the client address against the hook's block list. A blocked address
    receives `403 ip_blocked` (with `Retry-After`) and nothing it sent is stored.
-3. Capture the exact method, URL, headers (at most 128 fields, 64 KiB) and body
+3. Capture the exact method, URL, headers (at most 100 fields, 64 KiB; more fields
+   answer `431` with an empty body) and body
    (at most 1 MiB). Multipart bodies are parsed for expressions.
 4. If the policy requires signatures, verify. A verified request is stored, and,
    when delivery through Ting is on, its Ting send commits in the same

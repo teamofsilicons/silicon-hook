@@ -1098,6 +1098,8 @@ paths:
           "$ref": "#/components/responses/PayloadTooLarge"
         '422':
           "$ref": "#/components/responses/UnprocessableEntity"
+        '431':
+          description: The request has more than 100 header fields. The answer has no body.
         '500':
           "$ref": "#/components/responses/InternalError"
         '503':

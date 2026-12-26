@@ -1003,8 +1003,9 @@ def provider_webhooks(t):
         t.check("is kept whole", len(kept["request"]["body"]) == limit)
     t.expect("one byte more", t.provide(free, b"x" * (limit + 1), headers={"Content-Type": "text/plain"}), 413, "payload_too_large")
     t.expect("headers over 64 KiB", t.provide(free, headers={f"X-Large-{n}": "y" * 7000 for n in range(10)}), 413, "payload_too_large")
-    t.expect("120 headers", t.provide(free, headers={f"X-Many-{n}": "y" for n in range(115)}), 200)
-    t.expect("more than 128 headers", t.provide(free, headers={f"X-Many-{n}": "y" for n in range(130)}), 413, "payload_too_large")
+    # Every request also has Host, Content-Type and Content-Length.
+    for fields, status in ((100, 200), (101, 431), (200, 431)):
+        t.expect(f"{fields} header fields", t.provide(free, headers={f"X-Many-{n}": "y" for n in range(fields - 3)}), status)
 
     # Pages, with a cursor that every copy understands
     wanted = [item["id"] for item in t.call("GET", f"{at}/events", cos).items]
