@@ -1,0 +1,32 @@
+# .github/workflows/backend.yml in the app's repo. Checks every pull request, and brings every merge to main live.
+# How it works and what to do when it is stuck: DEPLOYS.md in teamofsilicons/silicon-infrastructure.
+name: Backend
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+# Pull requests: only the newest commit is checked. main: one release at a time, and of the waiting ones only the newest stays.
+concurrency:
+  group: backend-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    uses: teamofsilicons/silicon-infrastructure/.github/workflows/check.yml@main
+
+  deploy:
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      id-token: write
+      statuses: read
+    uses: teamofsilicons/silicon-infrastructure/.github/workflows/deploy.yml@main
+    secrets:
+      aws_account: ${{ secrets.SILICON_AWS_ACCOUNT }}
