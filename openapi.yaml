@@ -1060,8 +1060,8 @@ paths:
       summary: Receive a provider request
       description: Any HTTP method is accepted; POST is documented as the common case.
         `{silicon}` may be the Silicon's uuid, current id or any earlier id. The exact
-        method, URL, headers and body are captured. Signature-required hooks verify the
-        request; unverified requests are still answered with webhook.ok, so the response
+        method, URL, headers and body are captured, without the value of an `Authorization`
+        header. Signature-required hooks verify the request; unverified requests are still answered with webhook.ok, so the response
         is not a signature oracle, and are recorded in the blocked log. Twenty unverified
         requests from one address block it for a while. Bodies are limited to 1 MiB. The
         same endpoint is also served under `/api/v1/silicon/...` and `/api/v2/silicon/...`
@@ -2185,7 +2185,8 @@ components:
           type: string
         headers:
           type: array
-          description: Header fields in wire order with lowercase names.
+          description: Header fields in wire order with lowercase names. The value of
+            `authorization` is hidden and shown as `[REDACTED]`.
           items:
             type: array
             minItems: 2

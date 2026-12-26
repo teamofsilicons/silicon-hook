@@ -340,6 +340,7 @@ Processing order:
 3. Capture the exact method, URL, headers (at most 100 fields, 64 KiB; more fields
    answer `431` with an empty body) and body
    (at most 1 MiB). Multipart bodies are parsed for expressions.
+   Signature expressions may use the `Authorization` header; it is never stored.
 4. If the policy requires signatures, verify. A verified request is stored, and,
    when delivery through Ting is on, its Ting send commits in the same
    transaction. An unverified request goes to the blocked log and counts against
@@ -369,7 +370,9 @@ first, for the whole Silicon or one hook. Each record has `id`,
 `received_at` and the captured `request` (`method`, `url`, `path`,
 `query_string`, `headers`, `content_type`, `body` or `body_base64`,
 `remote_ip`). A 16 MiB page budget may shorten a page; follow `next_cursor`.
-Kept 14 days.
+Kept 14 days. The value of an `Authorization` header is the provider's own
+sign-in, so `headers` shows `[REDACTED]` in its place (cut to the length of a
+shorter value). Everything else is exactly what the provider sent.
 
 ### `GET /silicons/{silicon}/blocked-requests` and `GET /silicons/{silicon}/hooks/{hook_id}/blocked-requests`
 

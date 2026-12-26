@@ -27,6 +27,7 @@ use silicon_hook::{
     infrastructure::{postgres::RuntimeDatabaseRole, ting::TingClient},
 };
 use support::api::{TestApi, event};
+use tokio::{sync::watch, task::JoinHandle, time::Instant};
 
 type Calls = Arc<Mutex<Vec<(String, String, Value)>>>;
 
@@ -34,7 +35,7 @@ type Calls = Arc<Mutex<Vec<(String, String, Value)>>>;
 struct StubTing {
     url: String,
     calls: Calls,
-    /// While true, a send is taken and recorded but never answered.
+    /// While true, a send is taken and recorded, and its answer waits.
     mute: Arc<AtomicBool>,
 }
 
@@ -47,8 +48,8 @@ impl StubTing {
             let muted = Arc::clone(&muted);
             async move {
                 let answer = send(&state, &headers, &body);
-                if muted.load(Ordering::SeqCst) {
-                    std::future::pending::<()>().await;
+                while muted.load(Ordering::SeqCst) {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
                 }
                 answer
             }
@@ -478,6 +479,55 @@ async fn a_send_cut_off_before_its_record_is_repeated_with_the_same_key() -> Res
     Ok(())
 }
 
+/// Runs a copy whose first tick comes at once and whose second one never does.
+fn run_copy(
+    api: &TestApi,
+    ting: &StubTing,
+    readiness: &Readiness,
+    stopping: watch::Receiver<Option<Instant>>,
+) -> Result<JoinHandle<()>> {
+    Ok(tokio::spawn(publisher::run(
+        another_copy(api, ting)?,
+        Duration::from_secs(3_600),
+        readiness.clone(),
+        stopping,
+    )))
+}
+
+fn api_readiness(api: &TestApi) -> Readiness {
+    Readiness::new(
+        api.application.store().clone(),
+        RuntimeDatabaseRole::Api,
+        LoginRule::Refuse,
+    )
+}
+
+/// A rush of webhooks does not wait for one tick each.
+#[tokio::test]
+async fn one_tick_sends_everything_that_is_due() -> Result<()> {
+    let ting = StubTing::start().await?;
+    let Some(api) = TestApi::start_with_ting(Some(&ting.url)).await? else {
+        return Ok(());
+    };
+    let (cos, _, _) = setup(&api);
+    deliver_many(&api, &cos, 5).await?;
+    let (_stop, stopping) = watch::channel(None);
+    let running = run_copy(&api, &ting, &api_readiness(&api), stopping)?;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !queued(&api).await?.is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        anyhow::Ok(())
+    })
+    .await
+    .context("one tick sent everything")??;
+    assert_eq!(ting.calls("send").len(), 5);
+    running.abort();
+    Ok(())
+}
+
+/// The copy has to stop while the first of five sends waits for Ting's answer.
+/// It ends that one and then sends the other four.
 #[tokio::test]
 async fn a_stopping_copy_still_sends_what_it_accepted_last() -> Result<()> {
     let ting = StubTing::start().await?;
@@ -486,39 +536,31 @@ async fn a_stopping_copy_still_sends_what_it_accepted_last() -> Result<()> {
     };
     let (cos, _, _) = setup(&api);
     deliver_many(&api, &cos, 5).await?;
-    let readiness = Readiness::new(
-        api.application.store().clone(),
-        RuntimeDatabaseRole::Api,
-        LoginRule::Refuse,
-    );
-    // The first tick comes at once and drains every due send before waiting.
-    let interval = Duration::from_secs(3_600);
-    let (stop, stopping) = tokio::sync::watch::channel(None);
-    let running = tokio::spawn(publisher::run(
-        another_copy(&api, &ting)?,
-        interval,
-        readiness.clone(),
-        stopping,
-    ));
+    let readiness = api_readiness(&api);
+    let (stop, stopping) = watch::channel(None);
+    ting.mute.store(true, Ordering::SeqCst);
+    let running = run_copy(&api, &ting, &readiness, stopping)?;
     tokio::time::timeout(Duration::from_secs(5), async {
-        while !queued(&api).await?.is_empty() {
+        while ting.calls("send").is_empty() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        anyhow::Ok(())
     })
-    .await??;
-    assert_eq!(ting.calls("send").len(), 5);
+    .await
+    .context("Ting received the first send")?;
     readiness.stop();
-    stop.send(Some(tokio::time::Instant::now() + Duration::from_secs(10)))?;
+    stop.send(Some(Instant::now() + Duration::from_secs(10)))?;
+    assert_eq!(queued(&api).await?.len(), 5, "all wait when the stop comes");
+    ting.mute.store(false, Ordering::SeqCst);
     tokio::time::timeout(Duration::from_secs(10), running).await??;
     assert_eq!(queued(&api).await?, vec![]);
-    assert_eq!(ting.calls("send").len(), 5);
+    let sends = ting.calls("send");
+    assert_eq!(sends.len(), 5);
+    assert_eq!(keys(&sends).len(), 5, "no event twice");
 
     // Too late for another send: it stays for the next copy.
     deliver_many(&api, &cos, 1).await?;
-    let (stop, stopping) = tokio::sync::watch::channel(Some(tokio::time::Instant::now()));
-    publisher::run(another_copy(&api, &ting)?, interval, readiness, stopping).await;
-    drop(stop);
+    let (_stop, stopping) = watch::channel(Some(Instant::now()));
+    run_copy(&api, &ting, &readiness, stopping)?.await?;
     assert_eq!(queued(&api).await?.len(), 1);
     Ok(())
 }

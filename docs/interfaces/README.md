@@ -90,7 +90,7 @@ if (first.items.length) {
 }
 ```
 
-Read the captured request’s ordered header pairs and either `body` (text) or `body_base64` (binary). An interface can export those API results as JSON. History defaults to 100 items, accepts 1–10,000, and may stop early at 16 MiB. Follow the opaque `next_cursor` until null, keeping the Silicon, collection and filters fixed. Hook, access and allow-list collections return their items in a single response.
+Read the captured request’s ordered header pairs (the value of `authorization` is hidden) and either `body` (text) or `body_base64` (binary). An interface can export those API results as JSON. History defaults to 100 items, accepts 1–10,000, and may stop early at 16 MiB. Follow the opaque `next_cursor` until null, keeping the Silicon, collection and filters fixed. Hook, access and allow-list collections return their items in a single response.
 
 ## Operations and permissions
 
