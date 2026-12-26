@@ -123,8 +123,10 @@ GRANT SELECT, DELETE ON TABLE hook_private.ip_blocks TO :"worker_role";
 GRANT SELECT, DELETE ON TABLE hook_private.management_idempotency TO :"worker_role";
 GRANT SELECT, DELETE ON TABLE hook_private.accounts_events TO :"worker_role";
 
--- Trigger functions are not application APIs; keep them off PUBLIC.
-REVOKE ALL PRIVILEGES ON FUNCTION hook_private.reject_row_mutation() FROM PUBLIC;
+-- PostgreSQL lets everybody run a new function. The migrations take that back,
+-- but a database restored without its rights (pg_restore --no-privileges) has
+-- lost it again. The functions the programs call are granted by name below.
+REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA hook, hook_private, hook_control FROM PUBLIC;
 
 -- Row-level policy functions (every production row has the nil environment).
 GRANT EXECUTE ON FUNCTION hook_private.environment_id(), hook_private.environment_is_available()
