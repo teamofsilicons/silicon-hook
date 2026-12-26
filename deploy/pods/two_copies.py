@@ -760,9 +760,14 @@ def idle(worker_settings):
 
 
 @point("every API call against both copies (api-test.py)")
-def api_test():
+def api_test(serve_settings):
+    # A third copy that does not know the proxy, so to it the test is an untrusted sender.
+    start("strict", ["serve"], {**serve_settings, "TRUSTED_PROXY_NETWORKS": "198.51.100.0/24",
+                                "HOOK_BIND_ADDR": f"0.0.0.0:{STRICT}"})
+    wait_status(STRICT, "/readyz", 200, name="strict")
     done = subprocess.run([sys.executable, "-I", str(ROOT / "deploy/pods/api-test.py"),
                            "--copies", f"http://127.0.0.1:{ports[COPY_1]},http://127.0.0.1:{ports[COPY_2]}",
+                           "--strict-copy", f"http://127.0.0.1:{ports[STRICT]}",
                            "--control", f"http://127.0.0.1:{ports[CONTROL]}"], capture_output=True, text=True)
     print(done.stdout, end="", flush=True)
     check(done.returncode == 0, f"api-test.py ended with {done.returncode}: {done.stderr.strip()[-2000:]}")
@@ -820,7 +825,7 @@ def main():
         idle(settings["worker"])
         rush(ingress, accepted)
         if WITH_API_TEST:
-            api_test()
+            api_test({**settings["serve"], **test_only})
 
 
 if __name__ == "__main__":
