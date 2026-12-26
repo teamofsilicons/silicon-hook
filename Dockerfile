@@ -13,13 +13,15 @@ COPY migrations ./migrations
 COPY deploy/postgres/grant-runtime.sql ./deploy/postgres/
 COPY crates ./crates
 COPY src ./src
-# The commit that GET /api/v3/version names: --build-arg HOOK_BUILD_COMMIT=...
-ARG HOOK_BUILD_COMMIT=unknown
 RUN cargo build --release --locked -p silicon-hook --bin hook-server \
     && install -D target/release/hook-server /out/server
 
 FROM gcr.io/distroless/cc-debian13:nonroot
 COPY --from=build /out/server /server
+# The commit that GET /api/version names: --build-arg GIT_COMMIT_SHA=...
+# Only here, so that a new commit alone does not compile everything again.
+ARG GIT_COMMIT_SHA=unknown
+ENV HOOK_BUILD_COMMIT=$GIT_COMMIT_SHA
 ENV HOOK_ENVIRONMENT=production HOOK_BIND_ADDR=0.0.0.0:8080
 EXPOSE 8080
 ENTRYPOINT ["/server"]

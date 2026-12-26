@@ -1,7 +1,29 @@
 //! Persistent contract governance.
+use std::sync::LazyLock;
+
 use crate::{api::state::ApiState, error::AppError};
 use axum::{Extension, Json};
 use http::{HeaderMap, HeaderValue};
+
+/// The commit this server was built from. The image of a pod sets it when the
+/// server starts; the builds for a machine compile it in.
+static COMMIT: LazyLock<String> = LazyLock::new(|| {
+    build_commit(
+        std::env::var("HOOK_BUILD_COMMIT").ok().as_deref(),
+        option_env!("HOOK_BUILD_COMMIT"),
+    )
+    .to_owned()
+});
+
+/// An empty value counts as missing.
+fn build_commit<'a>(started_with: Option<&'a str>, compiled_in: Option<&'a str>) -> &'a str {
+    [started_with, compiled_in]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|commit| !commit.is_empty())
+        .unwrap_or("unknown")
+}
 
 #[derive(sqlx::FromRow, serde::Serialize)]
 pub(super) struct Contract {
@@ -79,7 +101,7 @@ pub(super) async fn negotiate(
             "selected_api_version": selected,
             "supported_api_versions": available,
             "build": env!("CARGO_PKG_VERSION"),
-            "commit": option_env!("HOOK_BUILD_COMMIT").unwrap_or("unknown"),
+            "commit": COMMIT.as_str(),
         })),
     ))
 }
@@ -108,4 +130,20 @@ pub(super) async fn catalog(
             "compatibility_matrix":crate::endpoints::CONTRACTS_GUIDE
         })),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::build_commit;
+
+    #[test]
+    fn the_commit_comes_from_the_start_then_from_the_build() {
+        assert_eq!(build_commit(Some("1a2b3c"), Some("4d5e6f")), "1a2b3c");
+        assert_eq!(build_commit(None, Some("4d5e6f")), "4d5e6f");
+        assert_eq!(build_commit(Some(""), Some("4d5e6f")), "4d5e6f");
+        assert_eq!(build_commit(Some("1a2b3c"), None), "1a2b3c");
+        for (started_with, compiled_in) in [(None, None), (Some(""), Some(" ")), (None, Some(""))] {
+            assert_eq!(build_commit(started_with, compiled_in), "unknown");
+        }
+    }
 }

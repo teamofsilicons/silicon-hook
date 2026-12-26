@@ -42,7 +42,7 @@ STOP_LIMIT = 25
 CERTIFICATES = "/certificates"
 TLS = f"?sslmode=verify-full&sslrootcert={CERTIFICATES}/rds.pem"
 # Every check has to run: a test that tested nothing is a failure.
-CHECKS = 16 + WITH_API_TEST
+CHECKS = 17 + WITH_API_TEST
 SILICON, CUSTODIAN, STRANGER = "SPodCos1", "CPodAlice1", "CPodBob1"
 
 results = []  # (title, passed, only needed when two copies run next to each other)
@@ -419,6 +419,18 @@ FORCED = ["hook.blocked_requests", "hook.events", "hook.hooks", "hook_private.au
 def forced_rules(database="hook"):
     return answer("SELECT string_agg(oid::regclass::text, ',' ORDER BY oid::regclass::text COLLATE \"C\") FROM pg_class "
                   "WHERE relrowsecurity AND relforcerowsecurity", database=database).split(",")
+
+
+@point("the version call names the commit that the image was built from")
+def built_from():
+    settings = json.loads(docker("image", "inspect", "-f", "{{json .Config.Env}}", IMAGE).stdout)
+    given = dict(line.split("=", 1) for line in settings).get("HOOK_BUILD_COMMIT")
+    check(given is not None, "the image does not set HOOK_BUILD_COMMIT, so nobody can see which commit runs")
+    commit = given.strip() or "unknown"
+    for port in (COPY_1, COPY_2):
+        status, chosen = call(port, "GET", "/api/version")
+        check(status == 200 and chosen["commit"] == commit, f"built from {commit}, but the answer is {status}: {chosen}")
+    return "built without --build-arg GIT_COMMIT_SHA, and it says so: unknown" if commit == "unknown" else commit
 
 
 @point("row rules: on and forced, and another environment's row stays hidden")
@@ -1008,6 +1020,7 @@ def main():
     hook = open_hook(COPY_1, token, "Kept")
     ingress, accepted = f"/silicon/{SILICON}/{hook['endpoint_key']}", [0]
 
+    built_from()
     rights()
     row_rules(token)
     strict_logins(pod, neighbour_settings)

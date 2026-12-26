@@ -84,7 +84,7 @@ Hook runs on PostgreSQL 16 and newer and is tested on 18.
 ## Run and test
 
 ```sh
-docker build --tag hook .
+docker build --tag hook --build-arg "GIT_COMMIT_SHA=$(git rev-parse HEAD)" .
 bash deploy/pods/test.sh hook
 ```
 
@@ -92,7 +92,10 @@ It needs Docker, `python3` and `openssl`. It starts PostgreSQL 18, made-up stand
 Ting (`examples/pod_neighbours.rs`) and the copies, each with a read-only disk, 256 MB of memory and only
 the settings that `pod.yaml` names. It prints one line for each check and removes everything at the end.
 It ends with 0 only if every check ran and passed. One check kills both copies in the middle of a send and
-waits three minutes until the send is free again. A push to the branch `next/pods` runs it on GitHub.
+waits three minutes until the send is free again. Every pull request runs it on GitHub.
+
+`GET /api/version` names the commit that was given to the build. In a pull request that is GitHub's test
+merge, on `main` the real commit. Without the argument it says `unknown`.
 
 `docker compose up --build` starts Hook on your computer in the same way, with
 `docker compose up --scale worker=2` also two workers.
