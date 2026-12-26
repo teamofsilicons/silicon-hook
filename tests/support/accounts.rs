@@ -74,12 +74,37 @@ impl StubAccounts {
     ///
     /// Never in practice: binding 127.0.0.1:0 succeeds on a test machine.
     pub async fn start() -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap_or_else(|error| panic!("bind the stub Accounts listener: {error}"));
+        let address = listener
+            .local_addr()
+            .unwrap_or_else(|error| panic!("read the stub Accounts address: {error}"));
+        let stub = Self::new(format!("http://{address}"));
+        let app = stub.router();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        stub
+    }
+
+    /// A stub that somebody else serves, with [`Self::router`], at `url`.
+    #[must_use]
+    pub fn new(url: String) -> Self {
         let signing = SigningKey::from_bytes(&[42; 32]);
-        let state = Arc::new(Mutex::new(StubState {
-            keys: vec![(KEY_ID.to_owned(), signing.verifying_key().to_bytes())],
-            ..StubState::default()
-        }));
-        let app = Router::new()
+        Self {
+            url,
+            state: Arc::new(Mutex::new(StubState {
+                keys: vec![(KEY_ID.to_owned(), signing.verifying_key().to_bytes())],
+                ..StubState::default()
+            })),
+            signing: Arc::new(signing),
+        }
+    }
+
+    /// The stub's routes.
+    pub fn router(&self) -> Router {
+        Router::new()
             .route("/.well-known/jwks.json", get(jwks))
             .route("/.well-known/openid-configuration", get(openid))
             .route("/v1/accounts/by-id/{id}", get(lookup_by_id))
@@ -88,21 +113,22 @@ impl StubAccounts {
             .route("/v1/proofs/app-verification", post(app_verification))
             .route("/v1/proofs/user-verification", post(user_verification))
             .route("/v1/proofs/refresh", post(refresh_proof))
-            .with_state(state.clone());
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .unwrap_or_else(|error| panic!("bind the stub Accounts listener: {error}"));
-        let address = listener
-            .local_addr()
-            .unwrap_or_else(|error| panic!("read the stub Accounts address: {error}"));
-        tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
+            .with_state(self.state.clone())
+    }
+
+    /// The account with this uuid, deleted ones included.
+    #[must_use]
+    pub fn account(&self, uuid: &str) -> Option<StubAccount> {
+        self.with_state(|state| state.accounts.get(uuid).cloned())
+    }
+
+    /// Forgets every account and every ended token. Proofs stay, because Hook
+    /// keeps the ones it has.
+    pub fn forget_accounts(&self) {
+        self.with_state(|state| {
+            state.accounts.clear();
+            state.inactive_tokens.clear();
         });
-        Self {
-            url: format!("http://{address}"),
-            state,
-            signing: Arc::new(signing),
-        }
     }
 
     fn with_state<T>(&self, change: impl FnOnce(&mut StubState) -> T) -> T {
