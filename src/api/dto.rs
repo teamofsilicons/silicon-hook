@@ -464,13 +464,6 @@ impl BlockedRequestResponse {
     }
 }
 
-/// History response with an authenticated next cursor.
-#[derive(Debug, Serialize)]
-pub(super) struct HistoryPageResponse<T> {
-    pub(super) items: Vec<T>,
-    pub(super) next_cursor: Option<String>,
-}
-
 /// Stable public-ingress receipt.
 #[derive(Clone, Debug, Serialize)]
 pub(super) struct ReceiptResponse {

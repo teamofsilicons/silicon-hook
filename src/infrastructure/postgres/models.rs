@@ -162,13 +162,10 @@ pub(super) struct CaptureRow {
 }
 
 impl CaptureRow {
-    /// Estimated serialized size used by the page byte budget.
-    pub(super) fn estimated_response_bytes(&self) -> usize {
-        // Bodies may be base64-expanded and headers are quoted; a generous
-        // constant factor keeps the estimate conservative.
-        self.body
-            .len()
-            .saturating_mul(2)
+    /// The size of this request as JSON, for the page byte budget. The body
+    /// counts exactly; everything else is small and counted generously.
+    pub(super) fn json_bytes(&self) -> usize {
+        json_body_bytes(&self.body)
             .saturating_add(self.headers.to_string().len().saturating_mul(2))
             .saturating_add(self.url.len())
             .saturating_add(self.path.len())
@@ -198,6 +195,21 @@ impl CaptureRow {
         .map(CapturedRequest::without_authorization)
         .map_err(|error| StoreError::corrupt(entity, error))
     }
+}
+
+/// Text is written as it is, except for what JSON has to escape, and anything
+/// else as base64.
+fn json_body_bytes(body: &[u8]) -> usize {
+    if std::str::from_utf8(body).is_err() {
+        return body.len().div_ceil(3).saturating_mul(4);
+    }
+    body.iter()
+        .map(|byte| match byte {
+            b'"' | b'\\' | b'\n' | b'\r' | b'\t' | 0x08 | 0x0c => 2,
+            0..=0x1f => 6,
+            _ => 1,
+        })
+        .sum()
 }
 
 /// Serializes header pairs as a JSON array of `[name, value]` arrays.
@@ -330,7 +342,7 @@ pub(super) struct IpBlockRow {
 mod tests {
     use serde_json::json;
 
-    use super::{decode_headers, encode_headers};
+    use super::{decode_headers, encode_headers, json_body_bytes};
 
     #[test]
     fn headers_round_trip_and_reject_malformed_shapes() {
@@ -349,5 +361,26 @@ mod tests {
         assert_eq!(decode_headers(&encoded).map(|pairs| pairs.len()), Some(2));
         assert_eq!(decode_headers(&json!([["only-name"]])), None);
         assert_eq!(decode_headers(&json!({"a": "b"})), None);
+    }
+
+    #[test]
+    fn a_body_counts_as_long_as_json_writes_it() -> Result<(), serde_json::Error> {
+        let every_ascii: String = (0..=127_u8).map(char::from).collect();
+        for text in [
+            "",
+            "plain",
+            "\"quoted\" and \\",
+            "Zürich 東京 🪝",
+            &every_ascii,
+        ] {
+            let quotes = 2;
+            assert_eq!(
+                json_body_bytes(text.as_bytes()),
+                serde_json::to_string(text)?.len() - quotes,
+                "{text:?}"
+            );
+        }
+        assert_eq!(json_body_bytes(&[0xff; 100]), 136, "base64");
+        Ok(())
     }
 }

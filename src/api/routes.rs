@@ -311,6 +311,7 @@ mod tests {
                     application,
                     trusted_proxies: TrustedProxies::Counted(0),
                     readiness: readiness.clone(),
+                    pages: Arc::default(),
                 },
                 &settings,
             ),

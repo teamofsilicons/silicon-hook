@@ -6,7 +6,10 @@
 //! bodies apart from large ones: a slow or large upload never takes the place of a
 //! small webhook, and a request without a body waits for no upload at all.
 
-use std::{error::Error as _, sync::Arc};
+use std::{
+    error::Error as _,
+    sync::{Arc, Mutex, PoisonError},
+};
 
 use axum::{
     body::{Body, Bytes, HttpBody as _, to_bytes},
@@ -15,16 +18,17 @@ use axum::{
     response::{IntoResponse as _, Response},
 };
 use http_body_util::LengthLimitError;
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::middleware::is_health_path;
 use crate::error::AppError;
 
 /// A body up to this size is small. Most webhooks are.
 const SMALL_BODY: u64 = 64 * 1024;
-/// With 256 at work, the worst case is 208 MiB of a pod's 256 MiB: 1024 small and
-/// 48 large bodies that arrived, and three more copies of those at work.
-const SMALL_ARRIVING: usize = 1024;
+/// With 256 at work, the worst case is 176 MiB of a pod's 256 MiB: 512 small and
+/// 48 large bodies that arrived, and three more copies of those at work. The
+/// answers with saved requests may take another 48 MiB (`pages.rs`).
+const SMALL_ARRIVING: usize = 512;
 const LARGE_ARRIVING: usize = 48;
 /// Large requests at work. More would not be faster, because all requests share
 /// few database connections.
@@ -44,7 +48,26 @@ struct Group {
     /// stays in memory.
     arriving: Semaphore,
     /// Held while the request is worked on, once its body is complete.
-    working: Semaphore,
+    working: Arc<Semaphore>,
+}
+
+impl Group {
+    async fn work(&self) -> Arc<Working> {
+        // Nothing closes these semaphores, so waiting always ends with a place.
+        let place = Arc::clone(&self.working).acquire_owned().await.ok();
+        Arc::new(Working(Mutex::new(place)))
+    }
+}
+
+/// The place of a request at work. The request can give it back early, when it
+/// only waits.
+#[derive(Debug, Default)]
+pub(super) struct Working(Mutex<Option<OwnedSemaphorePermit>>);
+
+impl Working {
+    pub(super) fn leave(&self) {
+        drop(self.0.lock().unwrap_or_else(PoisonError::into_inner).take());
+    }
 }
 
 impl Places {
@@ -54,11 +77,11 @@ impl Places {
         Self {
             small: Group {
                 arriving: Semaphore::new(SMALL_ARRIVING.max(working)),
-                working: Semaphore::new(working),
+                working: Arc::new(Semaphore::new(working)),
             },
             large: Group {
                 arriving: Semaphore::new(LARGE_ARRIVING),
-                working: Semaphore::new(LARGE_WORKING),
+                working: Arc::new(Semaphore::new(LARGE_WORKING)),
             },
             largest_body,
         }
@@ -96,10 +119,10 @@ pub(super) async fn take_a_place(
     if is_health_path(request.uri().path()) {
         return next.run(request).await;
     }
-    let (parts, body) = request.into_parts();
-    // Nothing closes these semaphores, so waiting always ends with a place.
+    let (mut parts, body) = request.into_parts();
     if body.is_end_stream() {
-        let _working = places.small.working.acquire().await;
+        let working = places.small.work().await;
+        parts.extensions.insert(Arc::clone(&working));
         return next.run(Request::from_parts(parts, body)).await;
     }
     if usize::try_from(body.size_hint().lower()).map_or(true, |length| length > places.largest_body)
@@ -112,7 +135,8 @@ pub(super) async fn take_a_place(
         Ok(body) => body,
         Err(error) => return error.into_response(),
     };
-    let _working = group.working.acquire().await;
+    let working = group.work().await;
+    parts.extensions.insert(Arc::clone(&working));
     next.run(Request::from_parts(parts, Body::from(body))).await
 }
 
@@ -145,7 +169,7 @@ mod tests {
     fn group(arriving: usize, working: usize) -> Group {
         Group {
             arriving: Semaphore::new(arriving),
-            working: Semaphore::new(working),
+            working: Arc::new(Semaphore::new(working)),
         }
     }
 

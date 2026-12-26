@@ -119,9 +119,12 @@ Left out: messages to live connections, because Hook has none.
   `/readyz`, but it is ready.
 - **`HOOK_CONCURRENCY_LIMIT`** is 256: so many requests are worked on at a time. A webhook over 64 KB has
   its own, fewer places, because it needs about four times its size in memory while it is saved. At most
-  48 of them arrive at once and 16 are worked on, so everything together stays under 210 MB of the 256 MB
+  48 of them arrive at once and 16 are worked on, so all of these stay under 180 MB of the 256 MB
   that a pod may use. The others wait a moment. A slow or large upload never holds up a small webhook,
   and `/healthz` and `/readyz` never wait. The numbers are in `src/api/places.rs`.
+- Answers with captured requests can be large and stay in memory until they are read. All of them together
+  get 48 MB, an account gets two at a time, and one that is not read within a minute is cut off
+  (`src/api/pages.rs`).
 - **`HOOK_ENCRYPTION_KEYS`** must be exactly the key that is in use today. Without it, no saved
   signing secret can be read.
 

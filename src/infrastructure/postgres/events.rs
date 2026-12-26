@@ -141,11 +141,7 @@ impl PostgresStore {
         validate_limit(request.limit)?;
         let query = history_query::<EventRow>(EVENT_HISTORY_SQL, request);
         collect_page(&self.pool, query, request.limit, |row: &EventRow| {
-            (
-                row.capture.estimated_response_bytes(),
-                row.capture.received_at,
-                row.id,
-            )
+            (row.capture.json_bytes(), row.capture.received_at, row.id)
         })
         .await
     }
@@ -166,13 +162,7 @@ impl PostgresStore {
             &self.pool,
             query,
             request.limit,
-            |row: &BlockedRequestRow| {
-                (
-                    row.capture.estimated_response_bytes(),
-                    row.capture.received_at,
-                    row.id,
-                )
-            },
+            |row: &BlockedRequestRow| (row.capture.json_bytes(), row.capture.received_at, row.id),
         )
         .await
     }
