@@ -854,6 +854,16 @@ SELECT count(*) FROM pg_proc WHERE has_function_privilege('public', oid, 'EXECUT
 FORGET_VERSION_22 = "DROP TABLE hook_private.accounts_lookup_budget; DELETE FROM _sqlx_migrations WHERE version = 22;"
 
 
+def settled(database):
+    """The structure and rights after one more dump and load. PostgreSQL leaves out brackets
+    that change nothing when it reads its own text, so a restored rule looks different."""
+    sql("CREATE DATABASE again", database="postgres")
+    sql(structure(database), database="again")
+    text = structure("again")
+    sql("DROP DATABASE again", database="postgres")
+    return text
+
+
 def content(database):
     return dict(line.split("|", 1) for line in answer(CONTENT, database=database).splitlines())
 
@@ -935,7 +945,7 @@ def moved_database(serve_settings, migrate_settings):
         check(answer("SELECT success FROM _sqlx_migrations WHERE version = 22", database="moved") == "t", "version 22 is missing")
         check(forced_rules("moved") == FORCED, f"rules are forced on {forced_rules('moved')}")
         # "hook" was never moved, so it shows how everything has to be.
-        lines = [structure(database).splitlines() for database in ("hook", "moved")]
+        lines = [settled(database).splitlines() for database in ("hook", "moved")]
         check(lines[0] and lines[0] == lines[1], "structure or rights are not as in a database that never moved:\n"
               + "\n".join(list(difflib.unified_diff(*lines, "never moved", "moved", lineterm="", n=1))[:60]))
         check(answer(OPEN_FUNCTIONS, database="moved") == "0", "everybody may run functions of Hook")
