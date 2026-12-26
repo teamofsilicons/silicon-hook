@@ -1,6 +1,6 @@
 name: Silicon Apps release archives
 
-# Builds the hook CLI for the six targets it ships, checks each binary on the
+# Builds the hook CLI for the targets it ships, checks each binary on the
 # runner that built it (the three discovery commands run there whenever the
 # runner can execute it), then packs one Silicon Apps archive per target with
 # SHA256SUMS and uploads them as the workflow artifact
@@ -9,6 +9,11 @@ name: Silicon Apps release archives
 
 on:
   workflow_dispatch:
+    inputs:
+      apple_chip:
+        description: Also build for Macs with Apple chips. Turn it off only when GitHub has no such machine, and build that one elsewhere
+        type: boolean
+        default: true
   push:
     tags: ['v*']
 
@@ -17,6 +22,9 @@ permissions:
 
 env:
   RUST_TOOLCHAIN: 1.101.0
+  # Overrides rust-toolchain.toml, whose clippy and rustfmt a build does not need
+  # and which GitHub's ARM machine cannot add to the ones it already has.
+  RUSTUP_TOOLCHAIN: 1.101.0
   SILICON_APPS_CLI_VERSION: 0.2.0
 
 jobs:
@@ -25,6 +33,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
+      packages: ${{ steps.packages.outputs.packages }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Check the tag against crates/cli/Cargo.toml
@@ -39,6 +48,27 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: List the packages to build
+        id: packages
+        env:
+          APPLE_CHIP: ${{ github.event_name == 'push' || inputs.apple_chip }}
+        run: |
+          # discovery: require where the runner executes the binary natively;
+          # auto for the cross build (run "Verify existing native Apps archives" for it).
+          python3 - >> "$GITHUB_OUTPUT" <<'PYTHON'
+          import json, os
+          packages = [
+              ("ubuntu-24.04", "x86_64-unknown-linux-gnu", "linux-x86_64", "hook", "require"),
+              ("ubuntu-24.04-arm", "aarch64-unknown-linux-gnu", "linux-aarch64", "hook", "require"),
+              ("windows-2025", "x86_64-pc-windows-msvc", "windows-x86_64", "hook.exe", "require"),
+              ("windows-2025", "aarch64-pc-windows-msvc", "windows-aarch64", "hook.exe", "auto"),
+              ("macos-15-intel", "x86_64-apple-darwin", "macos-x86_64", "hook", "require"),
+          ]
+          if os.environ["APPLE_CHIP"] == "true":
+              packages.append(("macos-15", "aarch64-apple-darwin", "macos-aarch64", "hook", "require"))
+          names = ("os", "target", "package", "binary", "discovery")
+          print("packages=" + json.dumps([dict(zip(names, package)) for package in packages]))
+          PYTHON
 
   binaries:
     name: Build ${{ matrix.package }}
@@ -46,16 +76,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # discovery: require where the runner executes the binary natively;
-          # auto for the cross builds (Silicon Apps' validation worker for the
-          # target runs the commands at upload).
-          - {os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, package: linux-x86_64, binary: hook, discovery: require}
-          - {os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, package: linux-aarch64, binary: hook, discovery: require}
-          - {os: windows-2025, target: x86_64-pc-windows-msvc, package: windows-x86_64, binary: hook.exe, discovery: require}
-          - {os: windows-2025, target: aarch64-pc-windows-msvc, package: windows-aarch64, binary: hook.exe, discovery: auto}
-          - {os: macos-15, target: x86_64-apple-darwin, package: macos-x86_64, binary: hook, discovery: auto}
-          - {os: macos-15, target: aarch64-apple-darwin, package: macos-aarch64, binary: hook, discovery: require}
+        include: ${{ fromJSON(needs.version.outputs.packages) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -95,9 +116,10 @@ jobs:
       - name: Validate and pack one archive per target
         env:
           VERSION: ${{ needs.version.outputs.version }}
+          PACKAGES: ${{ needs.version.outputs.packages }}
         run: |
           set -euo pipefail
-          for target in linux-x86_64 linux-aarch64 windows-x86_64 windows-aarch64 macos-x86_64 macos-aarch64; do
+          for target in $(jq -r '.[].package' <<<"$PACKAGES"); do
             binary=hook
             case "$target" in windows-*) binary=hook.exe ;; esac
             scripts/package-apps.sh "$VERSION" "$target" "artifacts/$target/$binary"

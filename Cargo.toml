@@ -1,6 +1,6 @@
 [package]
 name = "silicon-hook"
-version = "1.1.4"
+version = "1.1.5"
 edition = "2024"
 rust-version = "1.98"
 publish = false
@@ -73,9 +73,7 @@ tracing-subscriber = { version = "0.3.20", features = ["env-filter", "json"] }
 url = { version = "2.5.7", features = ["serde"] }
 uuid = { version = "1.26.0", features = ["serde", "v4", "v7"] }
 zeroize = { version = "1.8.2", features = ["derive"] }
-# 0.10.0, taken from its commit until it is published: it calls Accounts at its own
-# backend address. Then this becomes a version again and deny.toml loses its exception.
-silicon-accounts-client = { version = "0.10.0", git = "https://github.com/teamofsilicons/silicon-accounts", rev = "595da90ad98bf89e1e59ab2104083524ed0bb684" }
+silicon-accounts-client = "0.10.0"
 
 [dev-dependencies]
 pretty_assertions = "1.4.1"

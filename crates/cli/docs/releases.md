@@ -19,7 +19,7 @@ handed to Silicon Apps.
 ## Versions
 
 The service (`silicon-hook`), the client (`silicon-hook-client`) and the CLI
-(`silicon-hook-cli`) share one version, `1.1.4` today. A release tag is
+(`silicon-hook-cli`) share one version, `1.1.5` today. A release tag is
 `v<version>` and must equal `crates/cli/Cargo.toml`; the package manifest takes
 its version from the same file, so the three never disagree. Breaking API changes
 also need a new API major ([contracts](contracts.md)).
@@ -35,7 +35,7 @@ workflow builds the CLI on these runners:
 | linux-aarch64 | aarch64-unknown-linux-gnu | ubuntu-24.04-arm | hook |
 | windows-x86_64 | x86_64-pc-windows-msvc | windows-2025 | hook.exe |
 | windows-aarch64 | aarch64-pc-windows-msvc | windows-2025 (cross) | hook.exe |
-| macos-x86_64 | x86_64-apple-darwin | macos-15 (cross) | hook |
+| macos-x86_64 | x86_64-apple-darwin | macos-15-intel | hook |
 | macos-aarch64 | aarch64-apple-darwin | macos-15 | hook |
 
 Each runner checks the binary it built: the right executable format and
@@ -44,6 +44,10 @@ runner can execute it, the three commands every Silicon Apps package must answer
 signed out in an empty home: `hook --help`, `hook accounts --json` (with
 `"app_id": "hook"`) and `hook login status --json` (`{"authenticated": false}`).
 The Windows build links the Visual C++ runtime statically.
+
+When GitHub has no machine with an Apple chip, start the workflow by hand with
+`apple_chip` off. Build and pack `macos-aarch64` from the same commit on such a Mac,
+and check it there with `scripts/verify_native_apps_release.py`.
 
 A packing job then runs `scripts/package-apps.sh` for each target. It renders
 [`packaging/apps.yaml.in`](../packaging/apps.yaml.in) for that one target, stages
@@ -58,7 +62,7 @@ To package a build yourself:
 
 ```sh
 cargo build --locked --release -p silicon-hook-cli
-scripts/package-apps.sh 1.1.4 macos-aarch64 target/release/hook
+scripts/package-apps.sh 1.1.5 macos-aarch64 target/release/hook
 ```
 
 It needs Python 3.9 or newer and `silicon-apps` 0.2
@@ -80,10 +84,10 @@ An author of the `hook` app uploads after review, from a signed-in
 `silicon-apps`:
 
 ```sh
-silicon-apps upload hook --target linux-x86_64 hook-1.1.4-linux-x86_64.tar.gz
-silicon-apps upload hook --target linux-aarch64 hook-1.1.4-linux-aarch64.tar.gz
-silicon-apps release hook --version 1.1.4 --package PACKAGE_ID --package PACKAGE_ID
-silicon-apps promote hook DEVELOPMENT_RELEASE_ID --version 1.1.4
+silicon-apps upload hook --target linux-x86_64 hook-1.1.5-linux-x86_64.tar.gz
+silicon-apps upload hook --target linux-aarch64 hook-1.1.5-linux-aarch64.tar.gz
+silicon-apps release hook --version 1.1.5 --package PACKAGE_ID --package PACKAGE_ID
+silicon-apps promote hook DEVELOPMENT_RELEASE_ID --version 1.1.5
 ```
 
 A new release starts in the development channel (`hook>dev`); promoting it makes
@@ -114,7 +118,10 @@ ignored by git.
 
 ## Release notes
 
-### Next release
+### 1.1.5
+
+**Sign in once more after updating** (`hook login`); a Silicon first needs
+`silicon-accounts` 0.9.0. A sign-in is only sent to the addresses it was made with.
 
 - Hook's backend is `https://backend.hook.teamofsilicons.com`, and Hook calls Silicon
   Accounts at `https://backend.accounts.teamofsilicons.com`. Earlier versions of `hook`
@@ -122,13 +129,15 @@ ignored by git.
 - **Webhook URLs change.** `https://api.hook.teamofsilicons.com` no longer receives
   webhooks. Give each provider the hook's new URL; `hook list` prints it. The
   hook, its key, its settings and its history stay as they are.
-- Sign in once more after updating (`hook login`): a sign-in is only sent to the
-  addresses it was made with.
 - `--backend-url` and `--accounts-backend-url`, with `SILICON_HOOK_BACKEND_URL` and
   `SILICON_ACCOUNTS_BACKEND_URL`, choose other backends. They replace `--url`,
   `--accounts-url`, `SILICON_HOOK_URL` and `ACCOUNTS_URL`, which are gone.
 - To use your own Silicon Accounts, set only its backend address. The token issuer and
   the sign-in page are read from its OpenID configuration.
+- The event history hides the value of a sender's `Authorization` header, and Hook no
+  longer stores it.
+- A page of the event history holds about 4 MB instead of 16, so a history with large
+  webhooks takes more pages. An answer that nobody reads for 60 seconds is cut off.
 
 ### 1.1.4
 
