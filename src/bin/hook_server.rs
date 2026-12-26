@@ -3,6 +3,7 @@
 
 use std::process::ExitCode;
 
+use anyhow::Context as _;
 use silicon_hook::{
     api,
     config::{ApiSettings, MigrationSettings, ProcessSettings, WorkerProcessSettings},
@@ -18,6 +19,10 @@ hook-server migrate   Apply pending migrations and the runtime grants, then exit
 
 serve and worker read HOOK_DATABASE_URL, each with its own database login;
 migrate reads HOOK_MIGRATOR_DATABASE_URL. .env.example lists every setting.";
+
+/// The log filter names the library. Under this program's own name, nothing it
+/// says would pass.
+const LOG: &str = "silicon_hook::server";
 
 fn main() -> ExitCode {
     dotenvy::dotenv().ok();
@@ -43,10 +48,11 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            // One line in the log, like everything else. Nothing listens to it
-            // yet when the settings are wrong, so that goes to the error output.
-            if tracing::dispatcher::has_been_set() {
-                tracing::error!(error = %format!("{error:#}"), "hook-server failed");
+            // One line in the log, like everything else. When the settings are
+            // wrong nothing is logged yet, and a filter may leave errors out:
+            // then it goes to the error output, so it is never lost.
+            if tracing::enabled!(target: LOG, tracing::Level::ERROR) {
+                tracing::error!(target: LOG, error = %format!("{error:#}"), "hook-server failed");
             } else {
                 eprintln!("hook-server failed: {error:#}");
             }
@@ -76,23 +82,27 @@ fn migrate() -> anyhow::Result<()> {
     let settings = MigrationSettings::from_env()?;
     logging::init(&settings.process)?;
     runtime::build(settings.process.threads)?.block_on(async {
-        let pool = postgres::connect(&settings.database, "hook-server-migrate").await?;
+        let pool = postgres::connect(&settings.database, "hook-server-migrate")
+            .await
+            .context("Hook cannot connect to its database")?;
         if settings.process.environment.is_production()
             && let Some(reason) = PostgresStore::new(pool.clone())
                 .excess_migrator_rights()
                 .await?
         {
-            tracing::warn!("{reason}: a login that only owns this database is enough to migrate");
+            tracing::warn!(target: LOG, "{reason}: a login that only owns this database is enough to migrate");
         }
         let outcome = migrate_and_grant(&pool, &settings.roles).await?;
         pool.close().await;
         match outcome {
             MigrationOutcome::Applied => tracing::info!(
+                target: LOG,
                 api_role = settings.roles.api,
                 worker_role = settings.roles.worker,
                 "the database is up to date and the runtime grants are applied"
             ),
             MigrationOutcome::NewerDatabase => tracing::info!(
+                target: LOG,
                 "a newer version already migrated this database; it fits this version and nothing was changed"
             ),
         }
