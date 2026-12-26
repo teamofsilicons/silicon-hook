@@ -7,7 +7,9 @@ production: no superuser, no BYPASSRLS, the migrator included.
 """
 import base64
 import concurrent.futures
+import difflib
 import hashlib
+import hmac
 import http.client
 import ipaddress
 import itertools
@@ -40,7 +42,7 @@ STOP_LIMIT = 25
 CERTIFICATES = "/certificates"
 TLS = f"?sslmode=verify-full&sslrootcert={CERTIFICATES}/rds.pem"
 # Every check has to run: a test that tested nothing is a failure.
-CHECKS = 15 + WITH_API_TEST
+CHECKS = 16 + WITH_API_TEST
 SILICON, CUSTODIAN, STRANGER = "SPodCos1", "CPodAlice1", "CPodBob1"
 
 results = []  # (title, passed, only needed when two copies run next to each other)
@@ -98,8 +100,8 @@ def pod_settings():
             "update": sections.get("update", [""])[0]}
 
 
-def database_url(login):
-    return f"postgres://{LOGINS[login]}:{PASSWORDS[login]}@127.0.0.1:5432/hook{TLS}"
+def database_url(login, database="hook"):
+    return f"postgres://{LOGINS[login]}:{PASSWORDS[login]}@127.0.0.1:5432/{database}{TLS}"
 
 
 def key(byte):
@@ -182,8 +184,8 @@ def sql(statement, login="postgres", ok=True, database="hook"):
                   "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-U", LOGINS[login], "-d", database, ok=ok, text=statement)
 
 
-def answer(statement, login="postgres"):
-    return sql(statement, login).stdout.strip()
+def answer(statement, login="postgres", database="hook"):
+    return sql(statement, login, database=database).stdout.strip()
 
 
 # ---- http -----------------------------------------------------------------------------------
@@ -328,10 +330,15 @@ def start_postgres():
     ]), database="postgres")
 
 
+def structure(database="hook"):
+    """Every table, function, rule and right, as text."""
+    dump = docker("exec", f"{RUN}-postgres", "pg_dump", "-U", "postgres", "--schema-only", database).stdout
+    return "\n".join(line for line in dump.splitlines() if not line.startswith(("\\restrict", "\\unrestrict")))
+
+
 def state_of_database():
     """The schema with all rights, the migration history and the row counts."""
-    dump = docker("exec", f"{RUN}-postgres", "pg_dump", "-U", "postgres", "--schema-only", "hook").stdout
-    dump = "\n".join(line for line in dump.splitlines() if not line.startswith(("\\restrict", "\\unrestrict")))
+    dump = structure()
     history = answer("SELECT string_agg(version || encode(checksum, 'hex') || installed_on, ',' ORDER BY version) FROM _sqlx_migrations")
     counts = answer("SELECT (SELECT count(*) FROM hook.hooks), (SELECT count(*) FROM hook.events), "
                     "(SELECT count(*) FROM hook_private.ting_outbox), (SELECT count(*) FROM hook_private.accounts)")
@@ -409,10 +416,14 @@ FORCED = ["hook.blocked_requests", "hook.events", "hook.hooks", "hook_private.au
           "hook_private.ting_recipient_bindings"]
 
 
+def forced_rules(database="hook"):
+    return answer("SELECT string_agg(oid::regclass::text, ',' ORDER BY oid::regclass::text COLLATE \"C\") FROM pg_class "
+                  "WHERE relrowsecurity AND relforcerowsecurity", database=database).split(",")
+
+
 @point("row rules: on and forced, and another environment's row stays hidden")
 def row_rules(token):
-    forced = answer("SELECT string_agg(oid::regclass::text, ',' ORDER BY oid::regclass::text COLLATE \"C\") FROM pg_class "
-                    "WHERE relrowsecurity AND relforcerowsecurity").split(",")
+    forced = forced_rules()
     check(forced == FORCED, f"rules are forced on {forced}")
     other = str(uuid.uuid4())
     sql("SET session_replication_role = replica; INSERT INTO hook.hooks SELECT (jsonb_populate_record(original, "
@@ -828,6 +839,132 @@ def api_test(serve_settings):
     return last
 
 
+# One line for every table: its name, the number of rows, and a checksum over all of them.
+CONTENT = """
+SELECT format('SELECT %L, count(*), coalesce(md5(string_agg(md5(line::text), '''' ORDER BY md5(line::text) COLLATE "C")), ''none'')
+               FROM %I.%I AS line', schema.nspname || '.' || relname, schema.nspname, relname)
+FROM pg_class JOIN pg_namespace AS schema ON schema.oid = relnamespace
+WHERE relkind IN ('r', 'p') AND schema.nspname NOT IN ('pg_catalog', 'information_schema')
+ORDER BY 1 \\gexec
+"""
+OPEN_FUNCTIONS = """
+SELECT count(*) FROM pg_proc WHERE has_function_privilege('public', oid, 'EXECUTE')
+    AND pronamespace IN ('hook'::regnamespace, 'hook_private'::regnamespace, 'hook_control'::regnamespace)
+"""
+FORGET_VERSION_22 = "DROP TABLE hook_private.accounts_lookup_budget; DELETE FROM _sqlx_migrations WHERE version = 22;"
+
+
+def content(database):
+    return dict(line.split("|", 1) for line in answer(CONTENT, database=database).splitlines())
+
+
+def signed(secret, body):
+    """The headers of a webhook signed the way Hook expects by default."""
+    message, at = f"msg_{uuid.uuid4().hex}", str(int(time.time()))
+    digest = hmac.new(secret.encode(), f"{message}.{at}.".encode() + body, hashlib.sha256).digest()
+    return {"webhook-id": message, "webhook-timestamp": at, "Content-Type": "application/json",
+            "webhook-signature": "v1," + base64.b64encode(digest).decode()}
+
+
+@point("a moved database: restored by a plain login without owners and rights, and Hook goes on")
+def moved_database(serve_settings, migrate_settings):
+    # The last check: it stops every copy, so that nothing changes while the database is copied.
+    for account in ({"kind": "carbon", "uuid": CUSTODIAN, "id": "c:pod-alice"},
+                    {"kind": "silicon", "uuid": SILICON, "id": "si:pod-cos", "custodian": CUSTODIAN}):
+        control("POST", "/accounts/add", account)
+    token = control("POST", "/accounts/token", {"uuid": SILICON})["access_token"]
+    status, hook = call(COPY_1, "POST", f"/api/v3/silicons/{SILICON}/hooks", {"name": "Moves"}, token)
+    check(status == 201 and hook["signing_secret"], f"creating a hook answered {status}: {hook}")
+    secret, one = hook["signing_secret"], f"/api/v3/silicons/{SILICON}/hooks/{hook['id']}"
+    ingress = f"/silicon/{SILICON}/{hook['endpoint_key']}"
+    waits = "SELECT count(*) FROM hook_private.ting_outbox WHERE accepted_at IS NULL " \
+            f"AND event_id IN (SELECT id FROM hook.events WHERE hook_id = '{hook['id']}')"
+
+    def webhook(number, secret):
+        body = json.dumps({"number": number}).encode()
+        status, receipt = call(COPY_1, "POST", ingress, body, headers=signed(secret, body))
+        check(status == 200, f"a webhook answered {status}: {receipt}")
+        return receipt["receipt_id"]
+
+    def history(kind="events"):
+        status, page = call(COPY_1, "GET", f"{one}/{kind}", token=token)
+        check(status == 200, f"{kind} answered {status}: {page}")
+        return page["items"]
+
+    def at_ting(event):
+        return [send["outcome"] for send in received()["sends"] if send["body"]["data"]["data"]["metadata"]["id"] == event]
+
+    for number in range(3):
+        webhook(number, secret)
+    webhook(3, "not-the-secret")
+    wait_for(lambda: answer(waits) == "0", 60, lambda: f"{answer(waits)} sends still wait")
+    control("POST", "/ting/mode", {"mode": "down"})
+    try:
+        waiting = webhook(4, secret)
+        wait_for(lambda: answer(f"{waits} AND last_error_code IS NOT NULL") == "1", 30,
+                 "no copy tried the send while Ting was away")
+        before = [call(COPY_1, "GET", one, token=token), history(), history("blocked-requests")]
+        check(len(before[1]) == 4 and len(before[2]) == 1, f"events and blocked requests: {before[1:]}")
+        for name in ("copy-1", "copy-2"):
+            docker("kill", "-s", "TERM", f"{RUN}-{name}")
+        for name in ("copy-1", "copy-2"):
+            wait_exit(name, STOP_LIMIT + 5)
+        for name in ("copy-1", "copy-2", "strict"):
+            remove(name)
+
+        # Today's live version ends with migration 21.
+        sql(f"CREATE DATABASE live TEMPLATE hook; CREATE DATABASE moved OWNER {LOGINS['migrator']};", database="postgres")
+        sql(FORGET_VERSION_22, database="live")
+        docker("exec", f"{RUN}-postgres", "pg_dump", "-U", "postgres", "-Fc", "-f", "/tmp/live.dump", "live")
+        restored = docker("exec", "-e", f"PGPASSWORD={PASSWORDS['migrator']}", f"{RUN}-postgres", "pg_restore",
+                          "-h", "127.0.0.1", "-U", LOGINS["migrator"], "-d", "moved", "--no-owner", "--no-privileges",
+                          "--exit-on-error", "/tmp/live.dump", ok=False)
+        check(restored.returncode == 0, f"a plain login cannot restore the dump: {restored.stderr.strip()[-3000:]}")
+        old, new = content("live"), content("moved")
+        check(old == new, "tables that differ after the restore (rows|checksum): " + str(
+            {table: (old.get(table), new.get(table)) for table in old.keys() | new.keys() if old.get(table) != new.get(table)}))
+        filled = {table for table, line in old.items() if not line.startswith("0|")}
+        needed = {"hook.hooks", "hook.events", "hook.blocked_requests", "hook_private.ting_outbox"}
+        check(needed <= filled, f"nothing to move in {needed - filled}")
+
+        opened = int(answer(OPEN_FUNCTIONS, database="moved"))
+        check(opened > 0, "the restore kept the rights of the functions, so this check proves nothing about them")
+        start("migrate-moved", ["migrate"], {**migrate_settings, "HOOK_MIGRATOR_DATABASE_URL": database_url("migrator", "moved")})
+        code, _ = wait_exit("migrate-moved", 60)
+        check(code == 0, f"migrate ended with {code} on the moved database:\n{logs('migrate-moved')[-3000:]}")
+        check(answer("SELECT success FROM _sqlx_migrations WHERE version = 22", database="moved") == "t", "version 22 is missing")
+        check(forced_rules("moved") == FORCED, f"rules are forced on {forced_rules('moved')}")
+        # "hook" was never moved, so it shows how everything has to be.
+        lines = [structure(database).splitlines() for database in ("hook", "moved")]
+        check(lines[0] and lines[0] == lines[1], "structure or rights are not as in a database that never moved:\n"
+              + "\n".join(list(difflib.unified_diff(*lines, "never moved", "moved", lineterm="", n=1))[:60]))
+        check(answer(OPEN_FUNCTIONS, database="moved") == "0", "everybody may run functions of Hook")
+
+        start("copy-moved", ["serve"], {**serve_settings, "HOOK_DATABASE_URL": database_url("api", "moved"),
+                                        "HOOK_BIND_ADDR": f"0.0.0.0:{COPY_1}"})
+        wait_status(COPY_1, "/readyz", 200, name="copy-moved")
+        after = [call(COPY_1, "GET", one, token=token), history(), history("blocked-requests")]
+        check(after == before, f"the API shows something else after the move:\n{before}\n{after}")
+        # Hook answers a wrong signature with 200 too; only an accepted webhook becomes an event.
+        accepted = webhook(5, secret)
+        check(accepted in [event["id"] for event in history()], "the old secret no longer fits")
+        check(at_ting(waiting) == [], f"the waiting send was at Ting too early: {at_ting(waiting)}")
+    finally:
+        control("POST", "/ting/mode", {"mode": "normal"})
+    wait_for(lambda: at_ting(waiting) and at_ting(accepted), 180, lambda: f"sends still wait: {logs('copy-moved')[-2000:]}")
+    time.sleep(5)
+    check((at_ting(waiting), at_ting(accepted)) == (["accepted"], ["accepted"]),
+          f"at Ting: the waiting send {at_ting(waiting)}, the new one {at_ting(accepted)}")
+    check(answer(waits, database="moved") == "0", "the copy did not write down that Ting has them")
+    for name in ("migrate-moved", "copy-moved"):
+        remove(name)
+    sql("DROP DATABASE live; DROP DATABASE moved;", database="postgres")
+    rows = sum(int(line.split("|")[0]) for line in old.values())
+    return f"{len(old)} tables with {rows} rows are the same after the restore, {len(filled)} of them not empty. The restore let " \
+           f"everybody run {opened} functions; after migrate nobody, and structure and rights are as in a database that never " \
+           "moved. The hook, its history and its secret work, and the waiting send reached Ting once"
+
+
 def main():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     print(f"Hook {IMAGE}, database {POSTGRES}, containers {RUN}-...", flush=True)
@@ -882,6 +1019,7 @@ def main():
         slow_uploads(token, ingress, accepted)
         if WITH_API_TEST:
             api_test({**settings["serve"], **test_only})
+        moved_database({**settings["serve"], **test_only}, {**settings["migrate"], "HOOK_ENVIRONMENT": "development"})
 
 
 if __name__ == "__main__":
