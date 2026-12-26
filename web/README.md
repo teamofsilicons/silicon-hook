@@ -22,8 +22,8 @@ Hook, so a token never reaches the browser.
 4. **At start,** `lib/server/boot.ts` checks every setting. In production the site does not
    start while one is wrong, and says which.
 
-`lib/server/env.ts` reads the settings and addresses. `lib/app.config.ts` holds the name, the
-menu and the links people open.
+`lib/endpoints.ts` holds the addresses and `lib/server/env.ts` reads the settings that replace
+them. `lib/app.config.ts` holds the name and the menu.
 
 Two things surprise people. Merging to `main` does not publish the site. And a refresh token
 works only once, so the current session is also saved on the server
@@ -67,11 +67,11 @@ All configuration is read at runtime. Builds require no application secrets.
 | --- | --- |
 | `APP_ID` | Accounts audience; `hook`. |
 | `APP_SECRET` | Hook app secret, server only. |
-| `ACCOUNTS_URL` | Public Accounts origin and issuer. |
-| `ACCOUNTS_API_URL` | Optional server-to-server address of the same Accounts service. |
-| `APP_API_URL` | Hook API origin, including any deployment prefix. |
 | `SESSION_SECRET` | At least 32 bytes of randomness for sealed cookies. |
-| `PUBLIC_URL` | Console origin; register its `/auth/callback` at Accounts. |
+| `SILICON_HOOK_URL` | This console's origin; register its `/auth/callback` at Accounts. Required. |
+| `SILICON_HOOK_BACKEND_URL` | Hook's backend, including any deployment prefix. Default: the hosted one. |
+| `SILICON_ACCOUNTS_BACKEND_URL` | The Silicon Accounts backend. Default: the hosted one. For your own Accounts, set only this: the sign-in page is read from its OpenID configuration. |
+| `SILICON_ACCOUNTS_URL` | Optional: the Accounts pages, when they are not the ones the backend names. |
 | `EXTRA_IMG_ORIGINS` | Optional additional profile-image origins. |
 | `EXTRA_ORIGINS` | Optional additional trusted origins for state-changing requests. |
 

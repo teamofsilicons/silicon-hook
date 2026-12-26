@@ -1,3 +1,4 @@
+import { KEYS } from "../lib/server/env";
 import { setRefreshStoreForTests, type Entry, type RefreshStore } from "../lib/server/refresh-store";
 
 export function memoryRefreshStore(): RefreshStore {
@@ -13,6 +14,9 @@ export function memoryRefreshStore(): RefreshStore {
   };
 }
 
+/** The Silicon Accounts backend of the unit tests, which issued every test session. */
+export const BACKEND = "http://127.0.0.1:9589";
+
 /** A complete, valid environment for the unit tests (nothing here reaches a real service: fetch is replaced per test). */
 export const SECRET = "test-session-secret-test-session-secret-0001";
 
@@ -20,17 +24,17 @@ export const TEST_ENV: Record<string, string> = {
   NODE_ENV: "test",
   APP_ID: "webkit",
   APP_SECRET: "sa_app_webkit_testtesttesttesttesttest",
-  ACCOUNTS_URL: "http://localhost:9590",
-  ACCOUNTS_API_URL: "http://127.0.0.1:9589",
-  APP_API_URL: "http://127.0.0.1:4261",
+  SILICON_ACCOUNTS_URL: "http://localhost:9590",
+  SILICON_ACCOUNTS_BACKEND_URL: BACKEND,
+  SILICON_HOOK_BACKEND_URL: "http://127.0.0.1:4261",
   SESSION_SECRET: SECRET,
-  PUBLIC_URL: "http://127.0.0.1:4260",
+  SILICON_HOOK_URL: "http://127.0.0.1:4260",
 };
 
 /** Puts the test environment in place (call before the code under test reads it). */
 export function applyTestEnv(overrides: Record<string, string | undefined> = {}): void {
   const env = process.env as Record<string, string | undefined>;
-  for (const key of ["APP_ID", "APP_SECRET", "ACCOUNTS_URL", "ACCOUNTS_API_URL", "APP_API_URL", "SESSION_SECRET", "PUBLIC_URL", "EXTRA_IMG_ORIGINS", "EXTRA_ORIGINS"]) delete env[key];
+  for (const key of KEYS) if (key !== "NODE_ENV") delete env[key];
   Object.assign(env, TEST_ENV);
   setRefreshStoreForTests(memoryRefreshStore());
   for (const [key, value] of Object.entries(overrides)) {

@@ -20,6 +20,7 @@ use super::{
 use crate::{
     application::{AccessibleSilicon, ConnectAccountsHookCommand},
     domain::{AccountUuid, Actor, ActorKind, GrantLevel, PublicId, SiliconRef},
+    endpoints,
     error::AppError,
     infrastructure::postgres::{AccountRecord, AllowRecord, GrantRecord},
     request_context,
@@ -28,21 +29,27 @@ use crate::{
 /// `GET /api/v3/auth/accounts`: how to sign in to Hook. Public.
 pub(super) async fn sign_in_information(
     Extension(state): Extension<ApiState>,
-) -> (HeaderMap, Json<serde_json::Value>) {
+) -> Result<(HeaderMap, Json<serde_json::Value>), AppError> {
     let accounts = state.application.accounts();
-    (
+    let issuer = state
+        .application
+        .accounts_issuer()
+        .await
+        .map_err(map_application_error)?;
+    Ok((
         secret_response_headers(),
         Json(serde_json::json!({
             "app_id": accounts.app_id(),
-            "accounts_url": accounts.issuer(),
+            "accounts_url": issuer,
+            "accounts_backend_url": accounts.backend(),
             "token": {
                 "type": "Bearer",
                 "format": "Silicon Accounts access token (EdDSA JWT)",
                 "audience": accounts.app_id(),
-                "issuer": accounts.issuer(),
-                "jwks_url": format!("{}/.well-known/jwks.json", accounts.issuer()),
+                "issuer": issuer,
+                "jwks_url": format!("{}/.well-known/jwks.json", accounts.backend()),
             },
-            "interface_api_documentation_url": "https://docs.hook.teamofsilicons.com/interfaces/",
+            "interface_api_documentation_url": endpoints::INTERFACES_GUIDE,
             "openapi_url": "/api/openapi.yaml",
             "sign_in": {
                 "interfaces": format!("Use apps[\"{}\"].access_token from Silicon Accounts interface authorization as the Bearer token.", accounts.app_id()),
@@ -55,7 +62,7 @@ pub(super) async fn sign_in_information(
             },
             "delivery": if state.application.delivery().is_some() { "ting" } else { "disabled" },
         })),
-    )
+    ))
 }
 
 /// `GET /api/v3/auth/status`: who the bearer token belongs to.
@@ -366,6 +373,9 @@ fn next_steps(actor: &Actor, silicon: &SiliconRef, hook_id: &str, url: &str) -> 
         "store_secret": format!(
             "PATCH /api/v3/silicons/{silicon_id}/hooks/{hook_id} with {{\"signature\": {{\"secret\": \"<the whsec_ secret Silicon Accounts printed>\"}}}} (the Hook CLI's set-secret command does this)"
         ),
-        "explanation": "Hosted Silicon Accounts delivers a Silicon’s own notifications through Ting. See https://developers.teamofsilicons.com/docs/accounts/start/silicon-notifications. The direct webhook commands apply only to Accounts installations supporting Silicon webhooks.",
+        "explanation": format!(
+            "Hosted Silicon Accounts delivers a Silicon’s own notifications through Ting. See {}. The direct webhook commands apply only to Accounts installations supporting Silicon webhooks.",
+            endpoints::SILICON_NOTIFICATIONS_GUIDE
+        ),
     })
 }

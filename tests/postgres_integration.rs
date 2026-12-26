@@ -148,8 +148,8 @@ fn application(store: PostgresStore, now: OffsetDateTime) -> Result<HookApplicat
     )?;
     // These tests act with fixed authorization contexts; nothing calls Accounts.
     let accounts = AccountsGateway::new(&AccountsSettings {
-        public_url: Url::parse("http://127.0.0.1:9")?,
-        api_url: Url::parse("http://127.0.0.1:9")?,
+        backend_url: Url::parse("http://127.0.0.1:9")?,
+        issuer: None,
         app_id: "hook".to_owned(),
         app_secret: secrecy::SecretString::from("unused-test-app-secret"),
         webhook_secrets: Vec::new(),

@@ -8,6 +8,7 @@ import { ArrowUpRight, Menu } from "lucide-react";
 import { ButtonLink } from "@teamofsilicons/silicon-ui/button-link";
 import { AppGlyph, BRAND_NAME } from "@/components/foundation/brand";
 import { appConfig } from "@/lib/app.config";
+import { PAGES } from "@/lib/endpoints";
 import { Enhancer } from "./enhancer";
 import styles from "./frame.module.css";
 
@@ -71,9 +72,9 @@ export function SiteFrame({ signedIn, children }: { signedIn: boolean; children:
             </div>
             <div>
               <p>Ecosystem</p>
-              <a href="https://accounts.teamofsilicons.com">Silicon Accounts</a>
-              <a href="https://organizations.teamofsilicons.com">Silicon Organizations</a>
-              <a href="https://teamofsilicons.com">Team of Silicons</a>
+              <a href={PAGES.accounts}>Silicon Accounts</a>
+              <a href={PAGES.organizations}>Silicon Organizations</a>
+              <a href={PAGES.team}>Team of Silicons</a>
             </div>
           </nav>
         </div>

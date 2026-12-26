@@ -1,7 +1,7 @@
 //! Delivery through Ting at the HTTP boundary: whether it is on, enrolling the
 //! caller as a recipient, and one event's publication status.
 //!
-//! When `HOOK_TING_URL` is unset these routes say so explicitly
+//! When `SILICON_TING_BACKEND_URL` is unset these routes say so explicitly
 //! (`delivery_disabled`) instead of failing: Hook still receives, verifies and
 //! stores every event.
 
@@ -23,7 +23,7 @@ use crate::{
     infrastructure::ting::{TingDeliveryMode, TingError, TingReceipt, TingRecipient},
 };
 
-pub(super) const DELIVERY_DISABLED: &str = "Delivery through Ting is turned off on this Hook (HOOK_TING_URL is not set). Hook still receives, verifies and stores every event; read them with the events API.";
+pub(super) const DELIVERY_DISABLED: &str = "Delivery through Ting is turned off on this Hook (SILICON_TING_BACKEND_URL is not set). Hook still receives, verifies and stores every event; read them with the events API.";
 
 pub(super) fn delivery(state: &ApiState) -> Result<&TingAdapter, AppError> {
     state.application.delivery().ok_or_else(|| {

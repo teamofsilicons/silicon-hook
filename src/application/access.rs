@@ -104,6 +104,16 @@ fn older_than(at: Option<OffsetDateTime>, freshness: Duration) -> bool {
 }
 
 impl HookApplication {
+    /// The issuer of the access tokens Hook accepts.
+    ///
+    /// # Errors
+    ///
+    /// Returns an unavailability when it has to be read from Silicon Accounts
+    /// and Accounts does not answer.
+    pub async fn accounts_issuer(&self) -> Result<&str, ApplicationError> {
+        self.accounts.issuer().await.map_err(accounts_unavailable)
+    }
+
     /// Verifies a Silicon Accounts access token issued to Hook and records what
     /// it says about its account.
     ///

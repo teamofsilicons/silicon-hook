@@ -25,6 +25,9 @@ pub const APP_ID: &str = "hook";
 pub const APP_SECRET: &str = "sa_app_hook_test-secret-value";
 /// The webhook signing secret the stub signs deliveries with.
 pub const WEBHOOK_SECRET: &str = "whsec_test-webhook-secret";
+/// The issuer of the stub's tokens. Like the hosted Accounts, it is a name and
+/// not the address Hook calls.
+pub const ISSUER: &str = "https://accounts.example.test";
 /// The key id of the stub's signing key.
 pub const KEY_ID: &str = "test-key-1";
 
@@ -58,7 +61,7 @@ struct StubState {
 /// A running stub Silicon Accounts.
 #[derive(Clone)]
 pub struct StubAccounts {
-    /// Base URL (also the token issuer).
+    /// The address Hook calls.
     pub url: String,
     state: Arc<Mutex<StubState>>,
     signing: Arc<SigningKey>,
@@ -78,6 +81,7 @@ impl StubAccounts {
         }));
         let app = Router::new()
             .route("/.well-known/jwks.json", get(jwks))
+            .route("/.well-known/openid-configuration", get(openid))
             .route("/v1/accounts/by-id/{id}", get(lookup_by_id))
             .route("/v1/accounts/{uuid}", get(lookup))
             .route("/v1/oauth/introspect", post(introspect))
@@ -221,13 +225,13 @@ impl StubAccounts {
         });
     }
 
-    /// An access token for Hook (`aud` = hook, `iss` = this stub), valid for
+    /// An access token for Hook (`aud` = hook, `iss` = [`ISSUER`]), valid for
     /// ten minutes.
     #[must_use]
     pub fn token(&self, uuid: &str, kind: &str, id: &str) -> String {
         let now = now();
         self.sign(&json!({
-            "iss": self.url, "sub": uuid, "aud": APP_ID, "exp": now + 600, "iat": now,
+            "iss": ISSUER, "sub": uuid, "aud": APP_ID, "exp": now + 600, "iat": now,
             "nbf": now, "jti": format!("j-{uuid}-{now}"), "kind": kind, "id": id,
             "mid": format!("{APP_ID}:{uuid}"), "fid": format!("f-{uuid}"), "scope": "profile"
         }))
@@ -285,6 +289,19 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
         Json(json!({"error": {"code": code, "message": message, "hint": "stub"}})),
     )
         .into_response()
+}
+
+async fn openid(State(state): State<Arc<Mutex<StubState>>>) -> Response {
+    if state.lock().is_ok_and(|state| state.down) {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "down");
+    }
+    Json(json!({
+        "issuer": ISSUER,
+        "authorization_endpoint": format!("{ISSUER}/authorize"),
+        "token_endpoint": format!("{ISSUER}/v1/oauth/token"),
+        "jwks_uri": format!("{ISSUER}/.well-known/jwks.json"),
+    }))
+    .into_response()
 }
 
 async fn jwks(State(state): State<Arc<Mutex<StubState>>>) -> Response {

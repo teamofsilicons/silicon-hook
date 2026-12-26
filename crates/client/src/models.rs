@@ -98,7 +98,8 @@ pub struct AccountRef {
 pub struct SignInInformation {
     /// Hook's app id at Silicon Accounts (the access token audience).
     pub app_id: String,
-    /// The Silicon Accounts URL this Hook trusts (also the token issuer).
+    /// The Silicon Accounts this Hook trusts: the issuer of its tokens and the
+    /// address of its pages.
     pub accounts_url: String,
     /// Token details: type, format, audience, issuer, JWKS URL.
     #[serde(default)]
@@ -136,7 +137,7 @@ pub struct LoginStatus {
 /// Whether this Hook delivers events through Ting (`GET /api/v3/delivery`).
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct DeliveryStatus {
-    /// True when `HOOK_TING_URL` is set on the server.
+    /// True when `SILICON_TING_BACKEND_URL` is set on the server.
     pub enabled: bool,
     /// `ting` when enabled.
     #[serde(default, skip_serializing_if = "Option::is_none")]

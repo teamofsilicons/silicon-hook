@@ -44,7 +44,14 @@ fn admission_headers(contract: &Contract) -> Result<HeaderMap, AppError> {
             HeaderValue::from_str(&format!("@{}", at.unix_timestamp()))
                 .map_err(AppError::internal)?,
         );
-        headers.insert("link", HeaderValue::from_static("<https://docs.hook.teamofsilicons.com/contracts/>; rel=\"deprecation\"; type=\"text/html\""));
+        headers.insert(
+            "link",
+            HeaderValue::from_str(&format!(
+                "<{}>; rel=\"deprecation\"; type=\"text/html\"",
+                crate::endpoints::CONTRACTS_GUIDE
+            ))
+            .map_err(AppError::internal)?,
+        );
     }
     Ok(headers)
 }
@@ -98,7 +105,7 @@ pub(super) async fn catalog(
         Json(serde_json::json!({
             "service":"silicon-hook", "contracts":contracts,
             "policy":{"breaking_changes":"new_major","sunset_after_idle_days":7,"sunset_requires_deprecation":true},
-            "compatibility_matrix":"https://docs.hook.teamofsilicons.com/contracts/"
+            "compatibility_matrix":crate::endpoints::CONTRACTS_GUIDE
         })),
     ))
 }

@@ -44,18 +44,19 @@ credentials; see [upgrading](cli/README.md#upgrading-from-hook-before-10).
 ```sh
 hook config show                                     # what is in effect, and where it came from
 hook config set silicon si:scout                     # default Silicon for this profile
-hook config set url http://127.0.0.1:4201            # a local Hook API
-hook config set accounts-url http://localhost:9590   # a local Silicon Accounts
-hook config unset url
+hook config set backend-url http://127.0.0.1:4201           # a local Hook backend
+hook config set accounts-backend-url http://localhost:9590  # a local Silicon Accounts
+hook config unset backend-url
 ```
 
 | Setting | Flag | Environment | Default |
 | --- | --- | --- | --- |
-| Hook API | `--url` | `SILICON_HOOK_URL` | `https://api.hook.teamofsilicons.com` |
-| Silicon Accounts | `--accounts-url` | `ACCOUNTS_URL` | `https://accounts.teamofsilicons.com` |
+| Hook backend | `--backend-url` | `SILICON_HOOK_BACKEND_URL` | `https://backend.hook.teamofsilicons.com` |
+| Silicon Accounts backend | `--accounts-backend-url` | `SILICON_ACCOUNTS_BACKEND_URL` | `https://backend.accounts.teamofsilicons.com` |
 | Default Silicon | `--silicon` | | the signed-in Silicon |
 
-A flag or environment variable wins over the profile setting. Plain `http` is
+A flag wins over the environment, and the environment over the profile setting. Plain
+`http` is
 accepted only for this machine. A signed-in profile keeps the Hook API and Silicon
 Accounts it signed in with: changing either asks you to sign out first (or use
 another profile), so a token is never sent to another service.

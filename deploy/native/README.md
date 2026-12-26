@@ -31,16 +31,17 @@ python3 install.py --apply \
   --backup-bucket silicon-hook-standalone-artifacts-lxpfsbc0jpuk
 ```
 
-Hook 1.0 signs in with Silicon Accounts, so `hook-api` needs `HOOK_APP_SECRET` and
-`HOOK_ACCOUNTS_WEBHOOK_SECRET`. The first 1.0 install reads them from
+Hook signs in with Silicon Accounts, so `hook-api` needs `HOOK_APP_SECRET`,
+`HOOK_ACCOUNTS_WEBHOOK_SECRET` and its own address, `SILICON_HOOK_BACKEND_URL`. The
+first install that needs them reads them from
 `/opt/silicon-hook/accounts.env` (or `--accounts-env FILE`): owner-only, one
-`KEY=value` per line without quotes, and only Silicon Accounts settings
-(`ACCOUNTS_URL`, `ACCOUNTS_API_URL`, `HOOK_APP_ID`, `HOOK_APP_SECRET`,
+`KEY=value` per line without quotes, and only these settings
+(`SILICON_HOOK_BACKEND_URL`, `SILICON_ACCOUNTS_BACKEND_URL`, `HOOK_APP_ID`, `HOOK_APP_SECRET`,
 `HOOK_ACCOUNTS_WEBHOOK_SECRET`, `HOOK_ACCOUNTS_WEBHOOK_PREVIOUS_SECRET`,
-`HOOK_ACCOUNTS_TIMEOUT_SECONDS`, `HOOK_TING_URL`, `HOOK_TING_APP_ID`). They go into the API's settings
+`HOOK_ACCOUNTS_TIMEOUT_SECONDS`, `SILICON_TING_BACKEND_URL`, `HOOK_TING_APP_ID`). They go into the API's settings
 only; later installs carry them over. Without them the installer refuses before
 it changes anything. Settings of earlier versions are removed from every
-process, and the API keeps delivery through Ting off unless `HOOK_TING_URL` is
+process, and the API keeps delivery through Ting off unless `SILICON_TING_BACKEND_URL` is
 set ([delivery](../../docs/ting-delivery.md)).
 
 The installer reads the existing private configuration, backs up the databases

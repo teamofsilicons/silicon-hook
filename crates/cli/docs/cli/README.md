@@ -73,8 +73,8 @@ names `hook silicons`.
 | --- | --- |
 | `--silicon <si:id or uuid>` | The Silicon to act on |
 | `--profile <name>` | A separate saved sign-in and settings (default `default`) |
-| `--url <origin>` | Hook API; env `SILICON_HOOK_URL`; default `https://api.hook.teamofsilicons.com` |
-| `--accounts-url <origin>` | Silicon Accounts; env `ACCOUNTS_URL`; default `https://accounts.teamofsilicons.com` |
+| `--backend-url <origin>` | Hook's backend; env `SILICON_HOOK_BACKEND_URL`; default `https://backend.hook.teamofsilicons.com` |
+| `--accounts-backend-url <origin>` | The Silicon Accounts backend; env `SILICON_ACCOUNTS_BACKEND_URL`; default `https://backend.accounts.teamofsilicons.com` |
 | `--json` | JSON only: no hints, errors as JSON |
 | `--idempotency-key <key>` | Reuse when retrying the same change after an uncertain result |
 
@@ -111,7 +111,7 @@ help of each. `hook docs <topic>` reads these guides offline.
 | `allow-list list` / `add <id>` / `remove <id>` | Who outside the custodian's Silicons may give this Silicon access |
 | `connect-accounts [--secret-file -]` | Receive the Silicon's own Silicon Accounts events in a hook |
 | `receiving register` / `status` / `subscribe` / `unsubscribe` | Delivery through Ting (when the server has it) |
-| `config show` / `profiles` / `home <dir>` / `set <key> <value>` / `unset <key>` | Local settings: `url`, `accounts-url`, `silicon` |
+| `config show` / `profiles` / `home <dir>` / `set <key> <value>` / `unset <key>` | Local settings: `backend-url`, `accounts-backend-url`, `silicon` |
 | `system version` / `health` / `delivery` | The Hook API's version, readiness, and whether it delivers through Ting |
 | `commands`, `docs <topic>`, `about`, `report <message> [--pr <url>]` | Discovery, guides, links, bug reports |
 

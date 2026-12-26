@@ -114,6 +114,22 @@ ignored by git.
 
 ## Release notes
 
+### Next release
+
+- Hook's backend is `https://backend.hook.teamofsilicons.com`, and Hook calls Silicon
+  Accounts at `https://backend.accounts.teamofsilicons.com`. Earlier versions of `hook`
+  stop working: update it.
+- **Webhook URLs change.** `https://api.hook.teamofsilicons.com` no longer receives
+  webhooks. Give each provider the hook's new URL; `hook list` prints it. The
+  hook, its key, its settings and its history stay as they are.
+- Sign in once more after updating (`hook login`): a sign-in is only sent to the
+  addresses it was made with.
+- `--backend-url` and `--accounts-backend-url`, with `SILICON_HOOK_BACKEND_URL` and
+  `SILICON_ACCOUNTS_BACKEND_URL`, choose other backends. They replace `--url`,
+  `--accounts-url`, `SILICON_HOOK_URL` and `ACCOUNTS_URL`, which are gone.
+- To use your own Silicon Accounts, set only its backend address. The token issuer and
+  the sign-in page are read from its OpenID configuration.
+
 ### 1.1.4
 
 - `silicon-accounts-client` 0.9.1 and current signature packages clear

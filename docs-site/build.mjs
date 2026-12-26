@@ -2,6 +2,7 @@ import { readFile, writeFile, mkdir, readdir, cp, rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { marked } from "marked";
+import { DOCS } from "./endpoints.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const clientManifest = await readFile(path.join(root, "crates/client/Cargo.toml"), "utf8");
@@ -11,7 +12,7 @@ if (!version) throw new Error("Missing package.version in crates/client/Cargo.to
 const releasePreview = process.env.DOCS_RELEASE_PREVIEW === "1";
 const source = path.join(root, "docs"),
   output = path.join(root, "docs-site/dist");
-const origin = "https://docs.hook.teamofsilicons.com";
+const origin = DOCS;
 const escape = (value) =>
   String(value).replace(
     /[&<>"']/g,

@@ -99,7 +99,10 @@ async fn retired_api_version() -> AppError {
     AppError::refused(
         http::StatusCode::GONE,
         "api_version_sunset",
-        "Hook API v1 and v2 are retired. Use /api/v3 with a Silicon Accounts access token issued to Hook (Authorization: Bearer). See https://docs.hook.teamofsilicons.com/api/.",
+        format!(
+            "Hook API v1 and v2 are retired. Use /api/v3 with a Silicon Accounts access token issued to Hook (Authorization: Bearer). See {}.",
+            crate::endpoints::API_GUIDE
+        ),
     )
 }
 
@@ -250,8 +253,8 @@ mod tests {
         crate::infrastructure::postgres::migrate(&pool).await?;
         let accounts = StubAccounts::start().await;
         let gateway = AccountsGateway::new(&AccountsSettings {
-            public_url: Url::parse(&accounts.url)?,
-            api_url: Url::parse(&accounts.url)?,
+            backend_url: Url::parse(&accounts.url)?,
+            issuer: Some(test_accounts::ISSUER.to_owned()),
             app_id: test_accounts::APP_ID.to_owned(),
             app_secret: SecretString::from(test_accounts::APP_SECRET),
             webhook_secrets: vec![SecretString::from(test_accounts::WEBHOOK_SECRET)],
@@ -383,7 +386,9 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert!(headers["cache-control"].to_str()?.contains("no-store"));
         assert_eq!(body["app_id"], "hook");
-        assert_eq!(body["accounts_url"], api.accounts.url.as_str());
+        assert_eq!(body["accounts_url"], test_accounts::ISSUER);
+        assert_eq!(body["accounts_backend_url"], api.accounts.url.as_str());
+        assert_eq!(body["token"]["issuer"], test_accounts::ISSUER);
         assert_eq!(body["delivery"], "disabled");
         assert!(!body.to_string().contains("secret"));
 
@@ -408,7 +413,7 @@ mod tests {
             return Ok(());
         };
         let now = test_accounts::now();
-        let base = json!({"iss": api.accounts.url, "sub": "8HV", "aud": "hook", "exp": now + 600,
+        let base = json!({"iss": test_accounts::ISSUER, "sub": "8HV", "aud": "hook", "exp": now + 600,
             "iat": now, "kind": "silicon", "id": "si:cos", "mid": "hook:8HV", "fid": "f-8HV"});
         let with = |field: &str, value: Value| {
             let mut claims = base.clone();
@@ -469,7 +474,7 @@ mod tests {
         let token = test_accounts::sign_with(
             &rotated,
             "rotated",
-            &json!({"iss": api.accounts.url, "sub": "8HV", "aud": "hook", "exp": now + 600,
+            &json!({"iss": test_accounts::ISSUER, "sub": "8HV", "aud": "hook", "exp": now + 600,
                 "iat": now, "kind": "silicon", "id": "si:cos", "mid": "hook:8HV", "fid": "f-8HV"}),
         );
         // The cached set predates the key; the first unknown kid refetches.

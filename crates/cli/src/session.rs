@@ -32,6 +32,7 @@ pub struct Urls {
     pub accounts_source: &'static str,
 }
 
+/// Flag, then environment, then the profile's setting, then the default.
 pub fn urls(cli: &Cli, profile: &Profile) -> Urls {
     let pick = |explicit: &Option<String>, saved: &Option<String>, default: &str| match (
         explicit.as_deref().map(str::trim).filter(|v| !v.is_empty()),
@@ -66,7 +67,7 @@ pub fn sign_in(accounts_url: &str) -> CliResult<SignIn> {
     SignIn::new(accounts_url).map_err(|error| {
         CliError::invalid(
             error.to_string(),
-            "Set ACCOUNTS_URL (or --accounts-url, or `hook config set accounts-url`) to the Silicon Accounts origin.",
+            "Set SILICON_ACCOUNTS_BACKEND_URL (or --accounts-backend-url, or `hook config set accounts-backend-url`) to the Silicon Accounts backend.",
         )
     })
 }
@@ -75,7 +76,7 @@ pub fn hook_client(url: &str) -> CliResult<Client> {
     Client::new(url).map_err(|error| {
         CliError::invalid(
             error.to_string(),
-            "Set SILICON_HOOK_URL (or --url, or `hook config set url`) to the Hook API origin.",
+            "Set SILICON_HOOK_BACKEND_URL (or --backend-url, or `hook config set backend-url`) to the Hook backend.",
         )
     })
 }

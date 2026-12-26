@@ -15,6 +15,7 @@ pub mod application;
 pub mod config;
 pub mod delivery;
 pub mod domain;
+pub mod endpoints;
 pub mod error;
 pub mod infrastructure;
 pub mod logging;

@@ -55,7 +55,7 @@ fn removed_flags(cli: &Cli) -> CliResult<()> {
     if cli.test.is_some() || cli.production {
         return Err(CliError::invalid(
             "--test and --production are no longer accepted: Hook 1.0 has no test environments.",
-            "Drop the flag. For a local Hook, point --url (or SILICON_HOOK_URL) and ACCOUNTS_URL at it and sign in with another --profile.",
+            "Drop the flag. For a local Hook, set --backend-url and --accounts-backend-url and sign in with another --profile.",
         ));
     }
     Ok(())
@@ -91,7 +91,7 @@ async fn dispatch(cli: &Cli) -> CliResult<i32> {
                 "rust_package": silicon_hook_client::support::PACKAGE,
                 "cli_package": "https://crates.io/crates/silicon-hook-cli",
                 "install": "silicon-apps install hook",
-                "web": "https://hook.teamofsilicons.com",
+                "web": silicon_hook_client::endpoints::HOOK_PAGES,
             }))?;
             Ok(0)
         }

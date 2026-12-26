@@ -150,7 +150,7 @@ async fn a_carbon_must_choose_the_silicon_and_can_save_a_default() {
     let refused = hook(
         &home,
         &server,
-        &["config", "set", "url", "http://127.0.0.1:9"],
+        &["config", "set", "backend-url", "http://127.0.0.1:9"],
         None,
     )
     .await;

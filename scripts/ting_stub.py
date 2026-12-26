@@ -8,7 +8,7 @@ shapes of Hook's Ting contract, and verifies every proof with Silicon Accounts
 will. Each call is written to a JSON-lines journal (proof digests, never
 tokens) that tests read.
 
-    ACCOUNTS_API_URL=http://127.0.0.1:9589 TING_STUB_APP_ID=<receiving app> \\
+    SILICON_ACCOUNTS_BACKEND_URL=http://127.0.0.1:9589 TING_STUB_APP_ID=<receiving app> \\
     TING_STUB_APP_SECRET=<its secret> TING_STUB_ISSUER=hook \\
     python3 scripts/ting_stub.py --port 4202 --journal .mig/ting-stub.jsonl [--refuse-first-proof]
 
@@ -205,11 +205,11 @@ def main():
     parser.add_argument("--journal", required=True)
     parser.add_argument("--refuse-first-proof", action="store_true")
     args = parser.parse_args()
-    missing = [name for name in ("ACCOUNTS_API_URL", "TING_STUB_APP_ID", "TING_STUB_APP_SECRET", "TING_STUB_ISSUER")
+    missing = [name for name in ("SILICON_ACCOUNTS_BACKEND_URL", "TING_STUB_APP_ID", "TING_STUB_APP_SECRET", "TING_STUB_ISSUER")
                if not os.environ.get(name)]
     if missing:
         parser.error(f"set {', '.join(missing)}")
-    CONFIG.update({"accounts": os.environ["ACCOUNTS_API_URL"].rstrip("/"), "app_id": os.environ["TING_STUB_APP_ID"],
+    CONFIG.update({"accounts": os.environ["SILICON_ACCOUNTS_BACKEND_URL"].rstrip("/"), "app_id": os.environ["TING_STUB_APP_ID"],
                    "app_secret": os.environ["TING_STUB_APP_SECRET"], "issuer": os.environ["TING_STUB_ISSUER"],
                    "journal": args.journal, "refuse_first": args.refuse_first_proof,
                    "forward_url": os.environ.get("TING_STUB_FORWARD_URL"),

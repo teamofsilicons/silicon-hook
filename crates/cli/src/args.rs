@@ -1,4 +1,5 @@
 use clap::{Args, Parser, Subcommand, builder::PossibleValue};
+use silicon_hook_client::{endpoints, support};
 use uuid::Uuid;
 
 const AFTER_HELP: &str = "\
@@ -12,9 +13,16 @@ Then:
   hook create GitHub                        a hook for the signed-in Silicon
   hook --silicon si:scout list              a Silicon you look after
   hook events                               verified requests, newest first
-Explore: hook commands · hook <command> --help · hook docs <topic>
-Docs: https://docs.hook.teamofsilicons.com · Source: https://github.com/teamofsilicons/silicon-hook
-Rust: https://crates.io/crates/silicon-hook-client · Bugs: hook report --help";
+Explore: hook commands · hook <command> --help · hook docs <topic>";
+
+fn after_help() -> String {
+    format!(
+        "{AFTER_HELP}\nDocs: {} · Source: {}\nRust: {} · Bugs: hook report --help",
+        support::DOCUMENTATION,
+        support::REPOSITORY,
+        support::PACKAGE
+    )
+}
 
 #[derive(Debug, Parser)]
 #[command(
@@ -22,7 +30,7 @@ Rust: https://crates.io/crates/silicon-hook-client · Bugs: hook report --help";
     version,
     about = "Signed provider webhooks for Silicons: create the URLs providers call, verify every request, read the history.",
     long_about = "Silicon Hook gives each Silicon its own signed webhook URLs. Providers (GitHub, Stripe, ...) post to them; Hook verifies each request against the hook's signature policy, keeps verified requests for 14 days and withheld ones in a separate log, and (when the server delivers through Ting) passes a reference to the Silicon.\n\nA Silicon's hooks belong to it. The Silicon and its custodian (the Carbon who looks after it) can do everything; they can give other Carbons and Silicons view or manage access.\n\nSign in with Silicon Accounts: Carbons run `hook login`; Silicons pipe a short-lived token from `silicon-accounts login --app hook -q` into `hook login --slt-stdin`. Results print as JSON on stdout; hints go to stderr (silenced by --json).",
-    after_help = AFTER_HELP
+    after_help = after_help()
 )]
 pub struct Cli {
     #[arg(
@@ -33,17 +41,19 @@ pub struct Cli {
     )]
     pub profile: String,
     #[arg(
-        long,
+        long = "backend-url",
         global = true,
-        env = "SILICON_HOOK_URL",
-        help = "Hook API origin [default: https://api.hook.teamofsilicons.com]"
+        value_name = "URL",
+        env = "SILICON_HOOK_BACKEND_URL",
+        help = format!("Hook backend [default: {}]", endpoints::HOOK_BACKEND)
     )]
     pub url: Option<String>,
     #[arg(
-        long,
+        long = "accounts-backend-url",
         global = true,
-        env = "ACCOUNTS_URL",
-        help = "Silicon Accounts origin [default: https://accounts.teamofsilicons.com]"
+        value_name = "URL",
+        env = "SILICON_ACCOUNTS_BACKEND_URL",
+        help = format!("Silicon Accounts backend [default: {}]", endpoints::ACCOUNTS_BACKEND)
     )]
     pub accounts_url: Option<String>,
     #[arg(
@@ -86,7 +96,7 @@ pub enum Command {
     Logout,
     /// Show the saved sign-in without contacting any service.
     Whoami,
-    /// What signing in to Hook needs: app id, Silicon Accounts URL, API URL, version. Works offline, signed out.
+    /// What signing in to Hook needs: app id, Silicon Accounts and Hook backends, version. Works offline, signed out.
     Accounts,
     #[command(hide = true)]
     Iam,
@@ -210,7 +220,7 @@ pub enum Command {
     },
     /// Read or change local settings: URLs, default Silicon, home directory.
     #[command(
-        after_help = "Examples:\n  hook config show\n  hook config set silicon si:scout\n  hook config set url http://127.0.0.1:4201 && hook config set accounts-url http://localhost:9590\n  hook --profile lab login                      a second sign-in in the same home"
+        after_help = "Examples:\n  hook config show\n  hook config set silicon si:scout\n  hook config set backend-url http://127.0.0.1:4201\n  hook config set accounts-backend-url http://localhost:9590\n  hook --profile lab login                      a second sign-in in the same home"
     )]
     Config {
         #[command(subcommand)]
@@ -365,22 +375,26 @@ pub enum Config {
     Profiles,
     /// Keep state under `<location>/.silicon-hook` from now on (the directory must exist).
     Home { location: String },
-    /// Set url, accounts-url or silicon for the profile.
+    /// Set backend-url, accounts-backend-url or silicon for the profile.
     Set {
         // `telemetry` is still accepted (hidden) so scripts that turned it off
         // keep working; Hook records no telemetry, so it changes nothing.
         #[arg(value_parser = [
-            PossibleValue::new("url"),
-            PossibleValue::new("accounts-url"),
+            PossibleValue::new("backend-url"),
+            PossibleValue::new("accounts-backend-url"),
             PossibleValue::new("silicon"),
             PossibleValue::new("telemetry").hide(true),
         ])]
         key: String,
         value: String,
     },
-    /// Go back to the default for url, accounts-url or silicon.
+    /// Go back to the default for backend-url, accounts-backend-url or silicon.
     Unset {
-        #[arg(value_parser = ["url", "accounts-url", "silicon"])]
+        #[arg(value_parser = [
+            PossibleValue::new("backend-url"),
+            PossibleValue::new("accounts-backend-url"),
+            PossibleValue::new("silicon"),
+        ])]
         key: String,
     },
 }

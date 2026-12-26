@@ -11,18 +11,18 @@ event for 14 days, and Silicons read them with `hook events` or the history API.
 
 | Variable | Meaning |
 | --- | --- |
-| `HOOK_TING_URL` | Ting's origin. Unset: delivery is off. Plain `http` only for loopback. |
+| `SILICON_TING_BACKEND_URL` | Ting's backend. Unset: delivery is off. Plain `http` only for loopback. |
 | `HOOK_TING_APP_ID` | Ting's app id at Silicon Accounts: every proof Hook presents to Ting is issued for this app (default `ting`; never Hook's own id). |
 | `HOOK_TING_TIMEOUT_SECONDS` | Deadline for one call to Ting, 1 to 15 seconds (default 10). |
 | `HOOK_TING_POLL_MILLISECONDS` | How often the publisher looks for queued sends, 100 to 30000 ms (default 1000). |
 
-With `HOOK_TING_URL` unset, Hook queues nothing (so turning delivery on later
+With `SILICON_TING_BACKEND_URL` unset, Hook queues nothing (so turning delivery on later
 does not flood Silicons with old events), logs that delivery is off at startup,
 and says so everywhere a client can look: `/readyz` (`delivery.ting: disabled`),
 `GET /api/v3/delivery`, `409 delivery_disabled` from enrolment and
 subscriptions, and `state: delivery_disabled` in publication status.
 
-Before setting `HOOK_TING_URL`, Ting must accept Silicon Accounts proofs from
+Before setting `SILICON_TING_BACKEND_URL`, Ting must accept Silicon Accounts proofs from
 Hook (Ting's own migration is outside Hook), and Ting's operator must register
 the `hook.webhookReceived` type. Receivers that filter by type can accept this
 name for new notifications and `hook.webhook.received` for existing history.

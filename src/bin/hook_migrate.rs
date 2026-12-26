@@ -98,9 +98,7 @@ async fn verify_mapping_accounts(mapping: &IdentityMapping) -> anyhow::Result<()
     }
     let secret = std::env::var("HOOK_APP_SECRET")
         .context("link-identities requires HOOK_APP_SECRET to verify the mapped accounts before changing ownership")?;
-    let url = std::env::var("ACCOUNTS_API_URL")
-        .or_else(|_| std::env::var("ACCOUNTS_URL"))
-        .unwrap_or_else(|_| "https://accounts.teamofsilicons.com".to_owned());
+    let url = silicon_hook::config::accounts_backend_from_env()?;
     let client = silicon_accounts_client::AccountsClient::builder()
         .base_url(url)
         .timeout(std::time::Duration::from_secs(10))

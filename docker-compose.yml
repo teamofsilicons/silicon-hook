@@ -31,7 +31,7 @@ services:
     environment:
       HOOK_ENVIRONMENT: development
       HOOK_BIND_ADDR: 0.0.0.0:8080
-      HOOK_PUBLIC_BASE_URL: http://localhost:8080
+      SILICON_HOOK_BACKEND_URL: http://localhost:8080
       HOOK_TRUSTED_PROXY_HOPS: "0"
       HOOK_DATABASE_URL: postgres://silicon_hook_api:silicon_hook_api@postgres:5432/silicon_hook
       HOOK_ENCRYPTION_KEYS: 1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
@@ -40,12 +40,12 @@ services:
       # Silicon Accounts: Hook accepts only access tokens issued to HOOK_APP_ID.
       # Plain http is accepted for loopback hosts only, so against a local
       # Accounts stack run hook-api on the host instead (see docs/configuration.md).
-      ACCOUNTS_URL: ${ACCOUNTS_URL:-https://accounts.teamofsilicons.com}
+      SILICON_ACCOUNTS_BACKEND_URL: ${SILICON_ACCOUNTS_BACKEND_URL:-https://backend.accounts.teamofsilicons.com}
       HOOK_APP_ID: ${HOOK_APP_ID:-hook}
       HOOK_APP_SECRET: ${HOOK_APP_SECRET:?set HOOK_APP_SECRET to Hook's Silicon Accounts app secret}
       HOOK_ACCOUNTS_WEBHOOK_SECRET: ${HOOK_ACCOUNTS_WEBHOOK_SECRET:-}
-      # Delivery through Ting stays off unless HOOK_TING_URL is set.
-      HOOK_TING_URL: ${HOOK_TING_URL:-}
+      # Delivery through Ting stays off unless SILICON_TING_BACKEND_URL is set.
+      SILICON_TING_BACKEND_URL: ${SILICON_TING_BACKEND_URL:-}
       HOOK_TING_APP_ID: ${HOOK_TING_APP_ID:-ting}
     depends_on:
       runtime-grants:

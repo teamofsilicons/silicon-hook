@@ -228,18 +228,18 @@ fn a_session_is_bound_to_its_accounts_and_hook_urls() {
     let stored = session(AccountKind::Silicon);
     let profile = Profile::default();
     let matching = parse(&[
-        "--url",
+        "--backend-url",
         "http://127.0.0.1:4201/",
-        "--accounts-url",
+        "--accounts-backend-url",
         "http://localhost:9590",
         "list",
     ])
     .expect("parse");
     assert!(session::binding_problem(&stored, &session::urls(&matching, &profile)).is_none());
     let other_hook = parse(&[
-        "--url",
+        "--backend-url",
         "http://127.0.0.1:9999",
-        "--accounts-url",
+        "--accounts-backend-url",
         "http://localhost:9590",
         "list",
     ])
@@ -248,9 +248,9 @@ fn a_session_is_bound_to_its_accounts_and_hook_urls() {
         session::binding_problem(&stored, &session::urls(&other_hook, &profile)).expect("bound");
     assert_eq!(problem.code, "signed_in_elsewhere");
     let other_accounts = parse(&[
-        "--url",
+        "--backend-url",
         "http://127.0.0.1:4201",
-        "--accounts-url",
+        "--accounts-backend-url",
         "https://accounts.teamofsilicons.com",
         "list",
     ])

@@ -83,7 +83,7 @@ pub async fn serve(settings: ApiSettings) -> anyhow::Result<()> {
         tracing::info!("delivery through Ting is enabled");
     } else {
         tracing::warn!(
-            "HOOK_TING_URL is not set: delivery through Ting is disabled. Hook still receives, verifies and stores every event, and queues nothing for Ting."
+            "SILICON_TING_BACKEND_URL is not set: delivery through Ting is disabled. Hook still receives, verifies and stores every event, and queues nothing for Ting."
         );
     }
     if !dependencies.application.accounts().webhook_configured() {

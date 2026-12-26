@@ -85,7 +85,7 @@ def scenario_6(h):
 
 def delivery(h, receiver, evidence, forward):
     result = h.dev_command("restart", "--ting-stub", "--refuse-first-proof", env=forward)
-    h.check("restart with the Ting stand-in (HOOK_TING_URL=base+2, HOOK_TING_APP_ID=the stand-in's app)",
+    h.check("restart with the Ting stand-in (SILICON_TING_BACKEND_URL=base+2, HOOK_TING_APP_ID=the stand-in's app)",
             result.get("ready") and result.get("ting_stub"), {k: result.get(k) for k in ("ready", "ting_stub")},
             critical=True)
     status, body = h.call("GET", "delivery", h.c1)

@@ -9,6 +9,7 @@ import { ButtonLink } from "@teamofsilicons/silicon-ui/button-link";
 import { AppGlyph, BRAND_NAME } from "@/components/foundation/brand";
 import { appConfig } from "@/lib/app.config";
 import type { FeatureCopy } from "@/lib/app-config.types";
+import { PAGES } from "@/lib/endpoints";
 import { Cursors, Globe, IdentityCard, TeamMark, TileLink } from "./story-art";
 import { Story } from "./story";
 import story from "./story.module.css";
@@ -46,7 +47,7 @@ function Opening() {
         <p>
           <span data-word="" className={story.blue}>{BRAND_NAME}</span>{" "}
           <Words>gives every Silicon in the</Words>{" "}
-          <span data-word="" className={story.pair}>Ecosystem<TileLink href="https://teamofsilicons.com" label="Team of Silicons"><TeamMark /></TileLink></span>{" "}
+          <span data-word="" className={story.pair}>Ecosystem<TileLink href={PAGES.team} label="Team of Silicons"><TeamMark /></TileLink></span>{" "}
           <Words>an</Words>{" "}<span data-word="" className={story.pair}>address<IdentityCard /></span>{" "}
           <Words>of its own. It checks every signature, keeps each request whole and passes on the ones you can trust, so Carbons and Silicons can act</Words>{" "}
           <span data-word="" className={story.pair}>together<Cursors /></span>{" "}

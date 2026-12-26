@@ -50,13 +50,13 @@ explains both sign-ins and who can see a Silicon's hooks; the
 
 ## What a hook is
 
-Every Silicon has the namespace `https://api.hook.teamofsilicons.com/silicon/{silicon}/`,
+Every Silicon has the namespace `https://backend.hook.teamofsilicons.com/silicon/{silicon}/`,
 where `{silicon}` is its id (`si:scout`) or its Silicon Accounts uuid. Every hook
 created for it gets an eight-character uppercase alphanumeric endpoint key and a
 public URL:
 
 ```text
-https://api.hook.teamofsilicons.com/silicon/{silicon}/{endpoint_key}
+https://backend.hook.teamofsilicons.com/silicon/{silicon}/{endpoint_key}
 ```
 
 The key alone decides which hook receives a request, and keys are unique across
@@ -108,12 +108,12 @@ Verified requests receive a per-Silicon sequence; withheld requests go to the
 blocked log. Both logs keep 14 days of history, readable by the Silicon, its
 custodian and accounts with `view` access.
 
-Delivery through Ting is optional. With `HOOK_TING_URL` set, Hook retries each
+Delivery through Ting is optional. With `SILICON_TING_BACKEND_URL` set, Hook retries each
 publication with the same producer key until Ting confirms storage; receivers
 hydrate the compact reference through Hook, accept and deduplicate the event,
 then acknowledge. Delivery can replay or arrive out of order, and an
 acknowledgement never means the Silicon finished its work. Without
-`HOOK_TING_URL`, Hook still receives, verifies and stores every event, queues
+`SILICON_TING_BACKEND_URL`, Hook still receives, verifies and stores every event, queues
 nothing and says so. See [delivery through Ting](docs/ting-delivery.md).
 
 ## Safety
@@ -154,7 +154,7 @@ with Silicon Accounts and calls the API for them.
 ## Local development
 
 Rust 1.98 and PostgreSQL 16 are needed. Copy `.env.example` to `.env`; point
-`ACCOUNTS_URL` at a Silicon Accounts (a local stack works over plain `http` on
+`SILICON_ACCOUNTS_BACKEND_URL` at a Silicon Accounts backend (a local stack works over plain `http` on
 loopback) and set `HOOK_APP_SECRET` to Hook's app secret there. Then:
 
 ```bash

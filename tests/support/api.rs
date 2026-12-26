@@ -66,7 +66,7 @@ impl TestApi {
         Self::start_with_ting(None).await
     }
 
-    /// Starts Hook; `ting` is the Ting origin (`HOOK_TING_URL`) or `None`.
+    /// Starts Hook; `ting` is the Ting origin (`SILICON_TING_BACKEND_URL`) or `None`.
     pub async fn start_with_ting(ting: Option<&str>) -> Result<Option<Self>> {
         let Some(database) = TestDatabase::create().await? else {
             return Ok(None);
@@ -81,8 +81,8 @@ impl TestApi {
         let api_pool = TestDatabase::connect_as(&roles.api, 8).await?;
         let accounts = StubAccounts::start().await;
         let gateway = AccountsGateway::new(&AccountsSettings {
-            public_url: Url::parse(&accounts.url)?,
-            api_url: Url::parse(&accounts.url)?,
+            backend_url: Url::parse(&accounts.url)?,
+            issuer: None,
             app_id: accounts::APP_ID.to_owned(),
             app_secret: SecretString::from(accounts::APP_SECRET),
             webhook_secrets: vec![SecretString::from(accounts::WEBHOOK_SECRET)],

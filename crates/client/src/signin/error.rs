@@ -186,7 +186,7 @@ impl SignInError {
                 SignInErrorKind::NotEnabled,
                 error,
                 message,
-                "Hook's command-line sign-in needs `device_flow` (Carbons) and `public_client` (Silicons) in Hook's sign-in setup at this Silicon Accounts. Check ACCOUNTS_URL, or ask Hook's operator.",
+                "Hook's command-line sign-in needs `device_flow` (Carbons) and `public_client` (Silicons) in Hook's sign-in setup at this Silicon Accounts. Check SILICON_ACCOUNTS_BACKEND_URL, or ask Hook's operator.",
                 Some(status),
             ),
             (_, "slow_down" | "temporarily_unavailable") => Self::new(
@@ -251,7 +251,7 @@ impl SignInError {
                 },
                 "invalid_response",
                 message.clone(),
-                "Silicon Accounts answered with something this client does not understand; check ACCOUNTS_URL.",
+                "Silicon Accounts answered with something this client does not understand; check SILICON_ACCOUNTS_BACKEND_URL.",
                 None,
             ),
             other => Self::new(
@@ -278,7 +278,7 @@ fn unreachable_accounts(message: &str, maybe_processed: bool) -> SignInError {
         SignInErrorKind::Unavailable { maybe_processed },
         "unavailable",
         message.to_owned(),
-        "Check the network and ACCOUNTS_URL, then retry.",
+        "Check the network and SILICON_ACCOUNTS_BACKEND_URL, then retry.",
         None,
     )
 }

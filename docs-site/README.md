@@ -31,7 +31,7 @@ The pages are in `dist/`. Any static file server can show them.
 ## Settings and addresses
 
 `DOCS_RELEASE_PREVIEW=1` builds a preview for a version that is not out yet. The site's own
-address is in `build.mjs` and `check.mjs`. Response headers are in `vercel.json`.
+address is in `endpoints.mjs`. Response headers are in `vercel.json`.
 
 ## Where data is kept
 

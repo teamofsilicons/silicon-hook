@@ -4,7 +4,7 @@
 //! reference so every accepted request fits Ting's smaller send limit; the
 //! recipient fetches the full request from Hook with its own access token.
 //!
-//! Delivery is optional: it runs only when `HOOK_TING_URL` is set. Without it
+//! Delivery is optional: it runs only when `SILICON_TING_BACKEND_URL` is set. Without it
 //! Hook still receives, verifies and stores every event, and queues nothing.
 
 pub mod adapter;

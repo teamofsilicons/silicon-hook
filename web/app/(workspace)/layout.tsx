@@ -40,7 +40,7 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
   const session = await requireSession();
   return (
     <Providers session={{ signedIn: true, account: session.account, expiresAt: session.expiresAt }}>
-      <Shell account={session.account} accountsUrl={accountsOrigin()}>
+      <Shell account={session.account} accountsUrl={await accountsOrigin()}>
         <Suspense fallback={<PageSkeleton />}><Scoped>{children}</Scoped></Suspense>
       </Shell>
     </Providers>

@@ -299,7 +299,7 @@ async fn hook_api(State(stub): State<Arc<Stub>>, request: Request<Body>) -> Resp
     match method.as_str() {
         "GET" if path == "/api/v3/auth/status" => Json(json!({"authenticated": true, "app_id": "hook", "uuid": account.0, "id": account.1, "kind": account.2})).into_response(),
         "GET" if path == "/api/v3/silicons" => Json(json!({"items": [{"silicon": silicon_ref(), "access": if account.2 == "carbon" {"custodian"} else {"self"}, "custodian": CARBON.0}]})).into_response(),
-        "GET" if path == "/api/v3/delivery" => Json(json!({"enabled": false, "reason": "Delivery through Ting is turned off on this Hook (HOOK_TING_URL is not set)."})).into_response(),
+        "GET" if path == "/api/v3/delivery" => Json(json!({"enabled": false, "reason": "Delivery through Ting is turned off on this Hook (SILICON_TING_BACKEND_URL is not set)."})).into_response(),
         "POST" if path == "/api/v3/delivery/recipient" => hook_error(StatusCode::CONFLICT, "delivery_disabled", "Delivery through Ting is turned off on this Hook."),
         _ if !path.starts_with(&format!("/api/v3/silicons/{}", SILICON.0)) && !path.starts_with(&format!("/api/v3/silicons/{}", SILICON.1)) => {
             hook_error(StatusCode::NOT_FOUND, "silicon_not_found", "No Silicon with that id or uuid.")
@@ -503,8 +503,8 @@ pub async fn hook(home: &Home, server: &Server, args: &[&str], stdin: Option<&st
     hook_env(
         Some(&home.0),
         &[
-            ("ACCOUNTS_URL", &server.url),
-            ("SILICON_HOOK_URL", &server.url),
+            ("SILICON_ACCOUNTS_BACKEND_URL", &server.url),
+            ("SILICON_HOOK_BACKEND_URL", &server.url),
         ],
         args,
         stdin,

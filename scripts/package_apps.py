@@ -292,7 +292,8 @@ def find_packer(explicit):
 def packer(command, arguments, apps_home):
     """Run silicon-apps with an empty home of its own and no server: validate and pack are local operations."""
     environment = {key: value for key, value in os.environ.items()
-                   if key not in ("APPS_TOKEN", "APPS_URL", "ACCOUNTS_URL", "SILICON_HOME")}
+                   if key not in ("APPS_TOKEN", "APPS_URL", "SILICON_APPS_BACKEND_URL", "ACCOUNTS_URL",
+                                  "SILICON_ACCOUNTS_BACKEND_URL", "SILICON_HOME")}
     environment["SILICON_APPS_NO_DAEMON"] = "1"
     # A loopback address nothing listens on: if a future packer tried to reach a
     # server during validate or pack, it would fail here instead of calling one.

@@ -6,14 +6,18 @@
 
 | variable | purpose |
 | --- | --- |
-| `ACCOUNTS_URL` | Silicon Accounts public URL, also the token issuer. Default `https://accounts.teamofsilicons.com`. |
-| `ACCOUNTS_API_URL` | Optional private address of the same Silicon Accounts service. |
+| `SILICON_HOOK_BACKEND_URL` | Hook's own address, in the webhook URLs it hands out. Required in production. |
+| `SILICON_ACCOUNTS_BACKEND_URL` | The Silicon Accounts backend. Default `https://backend.accounts.teamofsilicons.com`. For your own Accounts it is the only address to set: the token issuer is read from its `/.well-known/openid-configuration`. |
 | `HOOK_APP_ID` | Hook's app id at Silicon Accounts (the audience of its access tokens). Default `hook`. |
 | `HOOK_APP_SECRET` | Hook's app secret (`sa_app_...`). Required. Server only. |
 | `HOOK_ACCOUNTS_WEBHOOK_SECRET` | Signing secret of Hook's Silicon Accounts webhook (`POST /webhook`). Required in production. `HOOK_ACCOUNTS_WEBHOOK_PREVIOUS_SECRET` holds the old one during a rotation. |
 | `HOOK_ACCOUNTS_TIMEOUT_SECONDS` | Deadline for one call to Silicon Accounts, 1 to 30 seconds. Default 5. |
-| `HOOK_TING_URL` | Ting origin. Unset turns delivery off: Hook still receives, verifies and stores every event, queues nothing, and says so in its logs, `/readyz` and the delivery routes. |
+| `SILICON_TING_BACKEND_URL` | Ting's backend. Unset turns delivery off: Hook still receives, verifies and stores every event, queues nothing, and says so in its logs, `/readyz` and the delivery routes. |
 | `HOOK_TING_APP_ID` | Ting's app id at Silicon Accounts, the receiving app of Hook's proofs. Default `ting`. |
+
+These addresses had other names until December 2026: `HOOK_PUBLIC_BASE_URL`, `ACCOUNTS_URL`,
+`ACCOUNTS_API_URL` and `HOOK_TING_URL`. Hook does not start while one of them is set without
+its new name, and says which one to set.
 
 Plain `http` is accepted only for loopback hosts and never in production. Hook refuses to
 start when a value is malformed, and names the variable and the reason. Variables from
@@ -52,8 +56,8 @@ the matching CLI, client and web before switching consumers.
 ## Where Hook runs
 
 - **API, worker and PostgreSQL**: one ARM64 EC2 host behind Caddy at
-  `https://api.hook.teamofsilicons.com` (also the provider ingress host). Releases
-  are native systemd bundles installed with `deploy/native/install.py`, which takes
+  `https://backend.hook.teamofsilicons.com` (also the provider ingress host). The
+  host serves no pages. Releases are native systemd bundles installed with `deploy/native/install.py`, which takes
   Hook's Silicon Accounts secrets on the first 1.0 install, backs up before it migrates
   and rolls back a failed switch ([native releases](../deploy/native/README.md),
   [the host](../deploy/aws/README.md)).
@@ -72,8 +76,8 @@ takes before migrating.
 
 The frontend root is `web/`, Node24 and pnpm10.33.0. Vercel reads `web/vercel.json`;
 the frozen install, typecheck and Next build need no secrets. Runtime values are
-`APP_ID=hook`, `APP_SECRET`, `ACCOUNTS_URL`, optional `ACCOUNTS_API_URL`,
-`APP_API_URL`, `SESSION_SECRET` and `PUBLIC_URL`; see `web/.env.example` and
+`APP_ID=hook`, `APP_SECRET`, `SESSION_SECRET` and `SILICON_HOOK_URL` (the console's own
+address). `SILICON_HOOK_BACKEND_URL` and `SILICON_ACCOUNTS_BACKEND_URL` have defaults; see `web/.env.example` and
 [the console guide](../web/README.md). Secrets belong only on the server.
 
 Self-hosting builds `web/Dockerfile` into a non-root Next standalone server on4200.

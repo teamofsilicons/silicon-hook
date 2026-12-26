@@ -8,7 +8,7 @@ use std::{
 /// Canonical source repository and bug tracker.
 pub const REPOSITORY: &str = "https://github.com/teamofsilicons/silicon-hook";
 /// Public instructive and reference documentation.
-pub const DOCUMENTATION: &str = "https://docs.hook.teamofsilicons.com";
+pub const DOCUMENTATION: &str = crate::endpoints::HOOK_DOCS;
 /// Published Rust package.
 pub const PACKAGE: &str = "https://crates.io/crates/silicon-hook-client";
 

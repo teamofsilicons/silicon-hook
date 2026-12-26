@@ -31,20 +31,22 @@ UNITS = Path('/etc/systemd/system')
 SERVICES = ('silicon-hook-api', 'silicon-hook-worker')
 ROLES = ('api', 'worker', 'migration')
 ACCOUNTS_FILE = ROOT / 'accounts.env'
-DEFAULT_ACCOUNTS_URL = 'https://accounts.teamofsilicons.com'
 # Only these may come from the Silicon Accounts file, and only hook-api gets them.
+# Without an Accounts address, hook-api calls the hosted one (src/endpoints.rs).
 ACCOUNTS_KEYS = frozenset({
-    'ACCOUNTS_URL', 'ACCOUNTS_API_URL', 'HOOK_APP_ID', 'HOOK_APP_SECRET',
+    'SILICON_HOOK_BACKEND_URL', 'SILICON_ACCOUNTS_BACKEND_URL', 'SILICON_TING_BACKEND_URL', 'HOOK_APP_ID', 'HOOK_APP_SECRET',
     'HOOK_ACCOUNTS_WEBHOOK_SECRET', 'HOOK_ACCOUNTS_WEBHOOK_PREVIOUS_SECRET',
-    'HOOK_ACCOUNTS_TIMEOUT_SECONDS', 'HOOK_TING_URL', 'HOOK_TING_APP_ID',
+    'HOOK_ACCOUNTS_TIMEOUT_SECONDS', 'HOOK_TING_APP_ID',
 })
-API_REQUIRED = ('HOOK_APP_SECRET', 'HOOK_ACCOUNTS_WEBHOOK_SECRET')
+API_REQUIRED = ('SILICON_HOOK_BACKEND_URL', 'HOOK_APP_SECRET', 'HOOK_ACCOUNTS_WEBHOOK_SECRET')
 # Settings of Hook before 1.0 (previous sign-in, test environments, lifecycle
 # callbacks, the v1 WebSocket), and the telemetry settings of 1.0 (Hook records
-# no telemetry since 1.1). HOOK_TING_BASE_URL is not carried over to
-# HOOK_TING_URL: delivery through Ting stays off until it is set on purpose.
+# no telemetry since 1.1). HOOK_TING_BASE_URL is not carried over: delivery
+# through Ting stays off until it is set on purpose. The addresses have new
+# names since December 2026, and new values, so they are not carried over either.
 RETIRED_PREFIXES = ('HOOK_IAM_', 'HOOK_TEST_', 'HOOK_HONEYCOMB_', 'HOOK_REALTIME_', 'HOOK_TELEMETRY')
-RETIRED_KEYS = frozenset({'HOOK_ALLOW_LOCAL_AUTH', 'HOOK_TING_BASE_URL', 'HOOK_PROVIDER_CONNECT_TIMEOUT_MS'})
+RETIRED_KEYS = frozenset({'HOOK_ALLOW_LOCAL_AUTH', 'HOOK_TING_BASE_URL', 'HOOK_PROVIDER_CONNECT_TIMEOUT_MS',
+                          'HOOK_PUBLIC_BASE_URL', 'ACCOUNTS_URL', 'ACCOUNTS_API_URL', 'HOOK_TING_URL'})
 RETIRED_DATABASE_KEYS = ('HOOK_TEST_MIGRATOR_DATABASE_URL',)
 
 
@@ -99,12 +101,14 @@ def plan(values, accounts):
     for role, environment in values.items():
         kept = {key: value for key, value in environment.items() if not retired(key)}
         if role == 'api':
-            kept.setdefault('ACCOUNTS_URL', DEFAULT_ACCOUNTS_URL)
             kept.update(accounts)
         else:
             kept = {key: value for key, value in kept.items() if key not in ACCOUNTS_KEYS}
         planned[role] = kept
-    return planned, [key for key in API_REQUIRED if not planned['api'].get(key, '').strip()]
+    required = API_REQUIRED
+    if 'HOOK_TING_URL' in values['api']:
+        required += ('SILICON_TING_BACKEND_URL',)  # never turn delivery off by leaving out its new name
+    return planned, [key for key in required if not planned['api'].get(key, '').strip()]
 
 
 def changes(before, after):

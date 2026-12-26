@@ -128,7 +128,9 @@ struct Inner {
     client: AccountsClient,
     app_id: String,
     app_secret: SecretString,
-    issuer: String,
+    backend: String,
+    /// Known from the settings, or read from the backend on first use.
+    issuer: tokio::sync::OnceCell<String>,
     webhook_secrets: Vec<SecretString>,
     jwks: RwLock<JwksState>,
     jwks_fetch: tokio::sync::Mutex<()>,
@@ -147,7 +149,8 @@ impl fmt::Debug for AccountsGateway {
         formatter
             .debug_struct("AccountsGateway")
             .field("app_id", &self.inner.app_id)
-            .field("issuer", &self.inner.issuer)
+            .field("backend", &self.inner.backend)
+            .field("issuer", &self.inner.issuer.get())
             .finish_non_exhaustive()
     }
 }
@@ -160,7 +163,7 @@ impl AccountsGateway {
     /// Returns an error when the HTTP client cannot be built.
     pub fn new(settings: &AccountsSettings) -> Result<Self, AccountsError> {
         let client = AccountsClient::builder()
-            .base_url(settings.api_origin())
+            .base_url(settings.backend_origin())
             .timeout(settings.request_timeout)
             .connect_timeout(settings.request_timeout.min(Duration::from_secs(5)))
             .user_agent(concat!("silicon-hook/", env!("CARGO_PKG_VERSION")))
@@ -170,7 +173,8 @@ impl AccountsGateway {
                 client,
                 app_id: settings.app_id.clone(),
                 app_secret: settings.app_secret.clone(),
-                issuer: settings.issuer(),
+                backend: settings.backend_origin(),
+                issuer: tokio::sync::OnceCell::new_with(settings.issuer.clone()),
                 webhook_secrets: settings.webhook_secrets.clone(),
                 jwks: RwLock::new(JwksState::default()),
                 jwks_fetch: tokio::sync::Mutex::new(()),
@@ -186,10 +190,35 @@ impl AccountsGateway {
         &self.inner.app_id
     }
 
-    /// The issuer Hook accepts (`iss`), which is also the public Accounts URL.
+    /// The Accounts backend Hook calls, without a trailing slash.
     #[must_use]
-    pub fn issuer(&self) -> &str {
-        &self.inner.issuer
+    pub fn backend(&self) -> &str {
+        &self.inner.backend
+    }
+
+    /// The issuer Hook accepts (`iss`), which is also the address of the
+    /// Accounts pages. Read once from the backend's `openid-configuration` unless
+    /// the settings name it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the backend cannot be asked; the next call asks
+    /// again.
+    pub async fn issuer(&self) -> Result<&str, AccountsError> {
+        self.inner
+            .issuer
+            .get_or_try_init(|| async {
+                let issuer = self.inner.client.oidc_discovery().await?.issuer;
+                if issuer.is_empty() {
+                    return Err(AccountsError::Unavailable(format!(
+                        "the OpenID configuration of {} names no issuer",
+                        self.inner.backend
+                    )));
+                }
+                Ok(issuer)
+            })
+            .await
+            .map(String::as_str)
     }
 
     /// Whether a webhook secret is configured.
@@ -206,8 +235,12 @@ impl AccountsGateway {
     /// Hook, and [`VerifyFailure::Unavailable`] when the signing keys cannot
     /// be fetched.
     pub async fn verify(&self, token: &str) -> Result<Claims, VerifyFailure> {
-        let mut options =
-            VerifyOptions::for_app(&self.inner.app_id).with_issuer(self.inner.issuer.clone());
+        let issuer = self.issuer().await.map_err(|error| {
+            VerifyFailure::Unavailable(format!(
+                "could not read the issuer of Silicon Accounts tokens: {error}"
+            ))
+        })?;
+        let mut options = VerifyOptions::for_app(&self.inner.app_id).with_issuer(issuer);
         options.leeway_seconds = 0;
         let keys = self.current_keys().await?;
         match verify_access_token(&keys, token, &options) {

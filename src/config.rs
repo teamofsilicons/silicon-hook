@@ -15,10 +15,25 @@ use thiserror::Error;
 use url::Url;
 use zeroize::Zeroizing;
 
-/// Production Silicon Accounts.
-pub const DEFAULT_ACCOUNTS_URL: &str = "https://accounts.teamofsilicons.com";
+use crate::endpoints;
+
 /// Ting's Silicon Accounts app id, the receiving app of Hook's Ting proofs.
 pub const DEFAULT_TING_APP_ID: &str = "ting";
+/// Hook's own address.
+const HOOK_BACKEND: &str = "SILICON_HOOK_BACKEND_URL";
+/// The Accounts backend Hook calls.
+const ACCOUNTS_BACKEND: &str = "SILICON_ACCOUNTS_BACKEND_URL";
+/// The Ting backend Hook delivers through.
+const TING_BACKEND: &str = "SILICON_TING_BACKEND_URL";
+/// Addresses whose setting has a new name, and that name. A Hook that finds
+/// only the former one does not start: ignoring it would call another service,
+/// or stop delivery, without saying so.
+const RENAMED_ADDRESSES: &[(&str, &str)] = &[
+    ("HOOK_PUBLIC_BASE_URL", HOOK_BACKEND),
+    ("ACCOUNTS_URL", ACCOUNTS_BACKEND),
+    ("ACCOUNTS_API_URL", ACCOUNTS_BACKEND),
+    ("HOOK_TING_URL", TING_BACKEND),
+];
 const MAX_INGRESS_BODY_BYTES: usize = 1024 * 1024;
 const MAX_MANAGEMENT_BODY_BYTES: usize = 64 * 1024;
 const MAX_KEYRING_ENTRIES: usize = 16;
@@ -66,7 +81,7 @@ pub struct WorkerProcessSettings {
 #[derive(Clone, Debug)]
 pub struct TingSettings {
     /// Trusted Ting API origin; proofs are only ever sent to this origin.
-    /// `None` (`HOOK_TING_URL` unset) disables delivery: Hook keeps receiving
+    /// `None` (`SILICON_TING_BACKEND_URL` unset) disables delivery: Hook keeps receiving
     /// and storing events, and queues nothing for Ting.
     pub base_url: Option<Url>,
     /// Ting's Silicon Accounts app id (`HOOK_TING_APP_ID`, default `ting`):
@@ -83,14 +98,10 @@ impl TingSettings {
         source: &impl ConfigurationSource,
         environment: RuntimeEnvironment,
     ) -> Result<Self, SettingsError> {
-        let base_url = source
-            .optional("HOOK_TING_URL")
-            .map(|raw| {
-                let url = parse_url("HOOK_TING_URL", &raw)?;
-                validate_service_origin(environment, &url, "HOOK_TING_URL")?;
-                Ok::<_, SettingsError>(url)
-            })
-            .transpose()?;
+        let base_url = source.address(TING_BACKEND)?;
+        if let Some(url) = &base_url {
+            validate_service_origin(environment, url, TING_BACKEND)?;
+        }
         let app_id = source.value_or("HOOK_TING_APP_ID", DEFAULT_TING_APP_ID);
         validate_app_id("HOOK_TING_APP_ID", &app_id)?;
         let request_seconds: u64 = source.parse_or("HOOK_TING_TIMEOUT_SECONDS", "10")?;
@@ -165,7 +176,7 @@ impl RuntimeEnvironment {
 pub struct ServerSettings {
     /// Address on which the API listens.
     pub bind_addr: SocketAddr,
-    /// Canonical externally visible Hook origin.
+    /// The address Hook gives out for webhooks and API calls.
     pub public_base_url: Url,
     /// Maximum request processing duration.
     pub request_timeout: Duration,
@@ -210,15 +221,16 @@ pub struct CryptoSettings {
 
 /// Silicon Accounts settings.
 ///
-/// Access tokens are verified locally against the JWKS (`iss` = the public URL,
-/// `aud` = the app id); lookups, introspection and proofs use the app's
-/// credentials against the API URL.
+/// Every call (signing keys, lookups, introspection, proofs) goes to the
+/// backend. Access tokens are verified locally: `iss` = the issuer, `aud` = the
+/// app id.
 #[derive(Clone)]
 pub struct AccountsSettings {
-    /// Public origin: the issuer of access tokens and the host of sign-in pages.
-    pub public_url: Url,
-    /// Origin Hook calls server to server; the public origin unless set.
-    pub api_url: Url,
+    /// The Accounts backend Hook calls.
+    pub backend_url: Url,
+    /// The `iss` of its access tokens, when it is known without asking. `None`:
+    /// Hook reads it from the backend's `openid-configuration`.
+    pub issuer: Option<String>,
     /// Hook's app id at Silicon Accounts (the `aud` of its access tokens).
     pub app_id: String,
     /// Hook's app secret, used only server side.
@@ -231,17 +243,10 @@ pub struct AccountsSettings {
 }
 
 impl AccountsSettings {
-    /// The exact `iss` value of Hook's access tokens: the public origin
-    /// without a trailing slash.
+    /// The Accounts backend without a trailing slash.
     #[must_use]
-    pub fn issuer(&self) -> String {
-        origin_string(&self.public_url)
-    }
-
-    /// The server-to-server origin without a trailing slash.
-    #[must_use]
-    pub fn api_origin(&self) -> String {
-        origin_string(&self.api_url)
+    pub fn backend_origin(&self) -> String {
+        origin_string(&self.backend_url)
     }
 }
 
@@ -249,8 +254,8 @@ impl fmt::Debug for AccountsSettings {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("AccountsSettings")
-            .field("public_url", &self.public_url.as_str())
-            .field("api_url", &self.api_url.as_str())
+            .field("backend_url", &self.backend_url.as_str())
+            .field("issuer", &self.issuer)
             .field("app_id", &self.app_id)
             .field("app_secret", &"[REDACTED]")
             .field("webhook_secrets", &self.webhook_secrets.len())
@@ -440,13 +445,17 @@ impl ServerSettings {
         source: &impl ConfigurationSource,
         environment: RuntimeEnvironment,
     ) -> Result<Self, SettingsError> {
-        let public_base_url = if environment.is_production() {
-            source.required_url("HOOK_PUBLIC_BASE_URL")?
-        } else {
-            source.url_or("HOOK_PUBLIC_BASE_URL", "http://127.0.0.1:8080")?
+        let public_base_url = match source.address(HOOK_BACKEND)? {
+            Some(url) => url,
+            None if environment.is_production() => {
+                return Err(SettingsError::Missing(HOOK_BACKEND));
+            }
+            None => parse_url(HOOK_BACKEND, "http://127.0.0.1:8080")?,
         };
-        validate_http_url(environment, &public_base_url, "HOOK_PUBLIC_BASE_URL")?;
-        validate_public_base_url(&public_base_url)?;
+        validate_http_url(environment, &public_base_url, HOOK_BACKEND)?;
+        if public_base_url.path() != "/" {
+            return Err(invalid(HOOK_BACKEND, "must be an origin without a path"));
+        }
 
         let max_ingress_body_bytes = source.bounded_usize(
             "HOOK_MAX_INGRESS_BODY_BYTES",
@@ -556,16 +565,7 @@ impl AccountsSettings {
         source: &impl ConfigurationSource,
         environment: RuntimeEnvironment,
     ) -> Result<Self, SettingsError> {
-        let public_url = source.url_or("ACCOUNTS_URL", DEFAULT_ACCOUNTS_URL)?;
-        validate_service_origin(environment, &public_url, "ACCOUNTS_URL")?;
-        let api_url = match source.optional("ACCOUNTS_API_URL") {
-            Some(raw) => {
-                let url = parse_url("ACCOUNTS_API_URL", &raw)?;
-                validate_service_origin(environment, &url, "ACCOUNTS_API_URL")?;
-                url
-            }
-            None => public_url.clone(),
-        };
+        let (backend_url, issuer) = accounts_addresses(source, environment)?;
         let app_id = source.value_or("HOOK_APP_ID", "hook");
         validate_app_id("HOOK_APP_ID", &app_id)?;
         let app_secret = source.required_secret("HOOK_APP_SECRET")?;
@@ -591,8 +591,8 @@ impl AccountsSettings {
             return Err(SettingsError::Missing("HOOK_ACCOUNTS_WEBHOOK_SECRET"));
         }
         Ok(Self {
-            public_url,
-            api_url,
+            backend_url,
+            issuer,
             app_id,
             app_secret,
             webhook_secrets,
@@ -609,7 +609,7 @@ impl AccountsSettings {
 /// Variables from the Silicon IAM, Honeycomb and test-environment era, and the
 /// removed telemetry settings, that are no longer read, with what replaced them.
 const OBSOLETE_VARIABLES: &[(&str, &str)] = &[
-    ("HOOK_IAM_BASE_URL", "ACCOUNTS_URL"),
+    ("HOOK_IAM_BASE_URL", ACCOUNTS_BACKEND),
     (
         "HOOK_IAM_ALLOW_INSECURE_LOCAL_HTTP",
         "plain HTTP is allowed for loopback hosts only",
@@ -637,11 +637,11 @@ const OBSOLETE_VARIABLES: &[(&str, &str)] = &[
     ("HOOK_PROVIDER_CONNECT_TIMEOUT_MS", "nothing"),
     (
         "HOOK_ALLOW_LOCAL_AUTH",
-        "access tokens from Silicon Accounts (local stack: ACCOUNTS_URL=http://localhost:9590)",
+        "access tokens from Silicon Accounts (local stack: SILICON_ACCOUNTS_BACKEND_URL=http://localhost:9590)",
     ),
     (
         "HOOK_TING_BASE_URL",
-        "HOOK_TING_URL (delivery through Ting is off unless it is set)",
+        "SILICON_TING_BACKEND_URL (delivery through Ting is off unless it is set)",
     ),
     (
         "HOOK_TEST_DATABASE_URL",
@@ -812,12 +812,22 @@ trait ConfigurationSource {
             .map_err(|error: T::Err| invalid(name, error.to_string()))
     }
 
-    fn url_or(&self, name: &'static str, default: &str) -> Result<Url, SettingsError> {
-        parse_url(name, &self.value_or(name, default))
-    }
-
-    fn required_url(&self, name: &'static str) -> Result<Url, SettingsError> {
-        parse_url(name, &self.required(name)?)
+    /// The address `name` is set to. Refuses a Hook that still has it under a
+    /// former name only ([`RENAMED_ADDRESSES`]).
+    fn address(&self, name: &'static str) -> Result<Option<Url>, SettingsError> {
+        if let Some(value) = self.optional(name) {
+            return parse_url(name, &value).map(Some);
+        }
+        match RENAMED_ADDRESSES
+            .iter()
+            .find(|(former, new)| *new == name && self.optional(former).is_some())
+        {
+            Some((former, _)) => Err(invalid(
+                former,
+                format!("is no longer read; set {name} to the backend's address instead"),
+            )),
+            None => Ok(None),
+        }
     }
 
     fn positive_duration_seconds(
@@ -907,14 +917,31 @@ fn validate_http_url(
     Ok(())
 }
 
-fn validate_public_base_url(url: &Url) -> Result<(), SettingsError> {
-    if url.path() != "/" {
-        return Err(invalid(
-            "HOOK_PUBLIC_BASE_URL",
-            "must be an origin without a path",
-        ));
-    }
-    Ok(())
+/// The Accounts backend and, when it is known without asking, its issuer. The
+/// backend's address is all a deployment has to set.
+fn accounts_addresses(
+    source: &impl ConfigurationSource,
+    environment: RuntimeEnvironment,
+) -> Result<(Url, Option<String>), SettingsError> {
+    let hosted = parse_url(ACCOUNTS_BACKEND, endpoints::ACCOUNTS_BACKEND)?;
+    let backend = source
+        .address(ACCOUNTS_BACKEND)?
+        .unwrap_or_else(|| hosted.clone());
+    validate_service_origin(environment, &backend, ACCOUNTS_BACKEND)?;
+    let issuer = (backend == hosted).then(|| endpoints::ACCOUNTS_ISSUER.to_owned());
+    Ok((backend, issuer))
+}
+
+/// The Accounts backend from the environment, for tools that need no other
+/// API setting.
+///
+/// # Errors
+///
+/// Returns an error when the configured address is malformed, or is set under
+/// a former name only.
+pub fn accounts_backend_from_env() -> Result<Url, SettingsError> {
+    accounts_addresses(&ProcessEnvironment, RuntimeEnvironment::Development)
+        .map(|(backend, _)| backend)
 }
 
 fn validate_database_url(
@@ -1057,7 +1084,7 @@ fn validate_service_origin(
     if url.query().is_some() || url.fragment().is_some() || url.path() != "/" {
         return Err(invalid(
             name,
-            "must be an origin such as https://accounts.teamofsilicons.com, without a path, query or fragment",
+            "must be an origin such as https://accounts.example.com, without a path, query or fragment",
         ));
     }
     match url.scheme() {
@@ -1162,8 +1189,8 @@ mod tests {
         let mut values = base_environment(environment);
         values.extend([
             (
-                "HOOK_PUBLIC_BASE_URL",
-                "https://api.hook.teamofsilicons.com".to_owned(),
+                "SILICON_HOOK_BACKEND_URL",
+                "https://backend.hook.teamofsilicons.com".to_owned(),
             ),
             ("HOOK_ENCRYPTION_KEYS", format!("1:{encryption_key}")),
             ("HOOK_ENCRYPTION_CURRENT_VERSION", "1".to_owned()),
@@ -1210,14 +1237,18 @@ mod tests {
         assert_eq!(settings.crypto.encryption_keys.len(), 1);
         assert_eq!(settings.accounts.app_id, "hook");
         assert_eq!(
-            settings.accounts.issuer(),
-            "https://accounts.teamofsilicons.com"
+            settings.accounts.backend_origin(),
+            "https://backend.accounts.teamofsilicons.com"
         );
-        assert_eq!(settings.accounts.api_origin(), settings.accounts.issuer());
+        assert_eq!(
+            settings.accounts.issuer.as_deref(),
+            Some("https://accounts.teamofsilicons.com"),
+            "tokens keep their issuer whatever address the backend has"
+        );
         assert_eq!(settings.accounts.webhook_secrets.len(), 1);
         assert!(
             settings.ting.base_url.is_none(),
-            "Ting is off unless HOOK_TING_URL is set"
+            "Ting is off unless its address is set"
         );
         assert!(settings.obsolete_variables.is_empty());
         assert_eq!(settings.server.trusted_proxy_hops, 0);
@@ -1230,27 +1261,98 @@ mod tests {
     }
 
     #[test]
-    fn local_stack_uses_loopback_http_with_a_separate_api_origin() -> Result<(), SettingsError> {
+    fn local_stack_uses_loopback_http() -> Result<(), SettingsError> {
         let mut environment = valid_api_environment("development");
-        environment
-            .0
-            .insert("ACCOUNTS_URL", "http://localhost:9590".to_owned());
-        environment
-            .0
-            .insert("ACCOUNTS_API_URL", "http://127.0.0.1:9589".to_owned());
+        environment.0.insert(
+            "SILICON_ACCOUNTS_BACKEND_URL",
+            "http://127.0.0.1:9589".to_owned(),
+        );
         environment.0.remove("HOOK_ACCOUNTS_WEBHOOK_SECRET");
-        environment
-            .0
-            .insert("HOOK_TING_URL", "http://127.0.0.1:4202".to_owned());
+        environment.0.insert(
+            "SILICON_TING_BACKEND_URL",
+            "http://127.0.0.1:4202".to_owned(),
+        );
         let settings = ApiSettings::load(&environment)?;
-        assert_eq!(settings.accounts.issuer(), "http://localhost:9590");
-        assert_eq!(settings.accounts.api_origin(), "http://127.0.0.1:9589");
+        assert_eq!(settings.accounts.backend_origin(), "http://127.0.0.1:9589");
+        assert_eq!(settings.accounts.issuer, None, "read from the backend");
         assert!(settings.accounts.webhook_secrets.is_empty());
         assert_eq!(
             settings.ting.base_url.as_ref().map(url::Url::as_str),
             Some("http://127.0.0.1:4202/")
         );
         assert_eq!(settings.ting.app_id, super::DEFAULT_TING_APP_ID);
+        Ok(())
+    }
+
+    #[test]
+    fn the_accounts_backend_is_the_only_address_a_deployment_sets() -> Result<(), SettingsError> {
+        let accounts = |backend: &str| {
+            let mut environment = valid_api_environment("production");
+            environment
+                .0
+                .insert("SILICON_ACCOUNTS_BACKEND_URL", backend.to_owned());
+            ApiSettings::load(&environment)
+                .map(|settings| (settings.accounts.backend_origin(), settings.accounts.issuer))
+        };
+        assert_eq!(
+            accounts("https://backend.accounts.teamofsilicons.com/")?,
+            (
+                "https://backend.accounts.teamofsilicons.com".to_owned(),
+                Some("https://accounts.teamofsilicons.com".to_owned())
+            )
+        );
+        assert_eq!(
+            accounts("https://accounts-api.example.com")?,
+            ("https://accounts-api.example.com".to_owned(), None),
+            "another Accounts names its own issuer"
+        );
+        assert!(accounts("http://accounts.example.com").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn the_hook_address_is_an_origin() -> Result<(), SettingsError> {
+        let mut environment = valid_api_environment("production");
+        assert_eq!(
+            ApiSettings::load(&environment)?
+                .server
+                .public_base_url
+                .as_str(),
+            "https://backend.hook.teamofsilicons.com/"
+        );
+        environment.0.insert(
+            "SILICON_HOOK_BACKEND_URL",
+            "https://hooks.example.com/path".to_owned(),
+        );
+        assert_eq!(
+            rejected(&environment).map(|(name, _)| name),
+            Some("SILICON_HOOK_BACKEND_URL")
+        );
+        environment.0.remove("SILICON_HOOK_BACKEND_URL");
+        assert_eq!(
+            rejected(&environment),
+            Some(("SILICON_HOOK_BACKEND_URL", "missing".to_owned()))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn an_address_under_its_former_name_stops_the_start() -> Result<(), SettingsError> {
+        for (former, new) in super::RENAMED_ADDRESSES {
+            let mut environment = valid_api_environment("production");
+            let address = environment
+                .0
+                .remove(new)
+                .unwrap_or_else(|| "https://service.example.com".to_owned());
+            environment.0.insert(former, address.clone());
+            let (name, reason) = rejected(&environment).unwrap_or_default();
+            assert_eq!(name, *former);
+            assert!(reason.contains(new), "{reason}");
+            // Left beside the new name, for going back to an earlier build, it
+            // changes nothing.
+            environment.0.insert(new, address);
+            ApiSettings::load(&environment)?;
+        }
         Ok(())
     }
 
@@ -1279,31 +1381,31 @@ mod tests {
         for (environment, name, value, reason) in [
             (
                 "development",
-                "ACCOUNTS_URL",
+                "SILICON_ACCOUNTS_BACKEND_URL",
                 "http://accounts.example.com",
                 "loopback",
             ),
             (
                 "production",
-                "ACCOUNTS_URL",
+                "SILICON_ACCOUNTS_BACKEND_URL",
                 "http://localhost:9590",
                 "HTTPS",
             ),
             (
                 "development",
-                "ACCOUNTS_URL",
+                "SILICON_ACCOUNTS_BACKEND_URL",
                 "https://accounts.example.com/v1",
                 "origin",
             ),
             (
                 "development",
-                "ACCOUNTS_API_URL",
+                "SILICON_ACCOUNTS_BACKEND_URL",
                 "https://user:pass@accounts.example.com",
                 "credentials",
             ),
             (
                 "development",
-                "HOOK_TING_URL",
+                "SILICON_TING_BACKEND_URL",
                 "http://ting.example.com",
                 "loopback",
             ),
@@ -1404,13 +1506,11 @@ mod tests {
         );
         let settings = ApiSettings::load(&environment)?;
         assert_eq!(settings.obsolete_variables.len(), 3);
-        assert!(
-            settings
-                .obsolete_variables
-                .iter()
-                .any(|line| line
-                    .starts_with("HOOK_IAM_BASE_URL is no longer read; use ACCOUNTS_URL"))
-        );
+        assert!(settings.obsolete_variables.iter().any(|line| {
+            line.starts_with(
+                "HOOK_IAM_BASE_URL is no longer read; use SILICON_ACCOUNTS_BACKEND_URL",
+            )
+        }));
         assert!(settings.ting.base_url.is_none());
         Ok(())
     }
@@ -1438,7 +1538,7 @@ mod tests {
         let mut environment = valid_worker_environment("production");
         environment
             .0
-            .insert("HOOK_PUBLIC_BASE_URL", "not a URL".to_owned());
+            .insert("SILICON_HOOK_BACKEND_URL", "not a URL".to_owned());
         environment
             .0
             .insert("HOOK_ENCRYPTION_KEYS", "not-a-keyring".to_owned());

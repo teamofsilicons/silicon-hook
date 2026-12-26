@@ -71,16 +71,17 @@ proves less. Tests of whole requests are in `../tests`.
 
 ## Settings and addresses
 
-`config.rs` reads and checks every setting, and holds the default addresses.
+`config.rs` reads and checks every setting. `endpoints.rs` holds every teamofsilicons.com
+address the server uses.
 [.env.example](../.env.example) lists them all. The main ones:
 
 | Setting | What it does |
 | --- | --- |
-| `HOOK_PUBLIC_BASE_URL` | Hook's own address, used in the webhook URLs it gives out |
-| `ACCOUNTS_URL`, `ACCOUNTS_API_URL` | Silicon Accounts: the token issuer, and optionally another address to call it on |
+| `SILICON_HOOK_BACKEND_URL` | Hook's own address, used in the webhook URLs it gives out |
+| `SILICON_ACCOUNTS_BACKEND_URL` | The backend of Silicon Accounts. Hook reads the token issuer from it |
 | `HOOK_APP_SECRET` | Hook's secret at Silicon Accounts |
 | `HOOK_ACCOUNTS_WEBHOOK_SECRET` | Checks that `/webhook` calls really come from Silicon Accounts |
-| `HOOK_TING_URL` | Ting's address. Without it, delivery is off |
+| `SILICON_TING_BACKEND_URL` | Ting's backend. Without it, delivery is off |
 | `HOOK_DATABASE_URL` | PostgreSQL, with a separate user for the API and the worker |
 | `HOOK_ENCRYPTION_KEYS` | Encrypts the signing secrets in the database |
 | `HOOK_TRUSTED_PROXY_HOPS` | How many proxies in front of Hook add the sender's address |
@@ -99,5 +100,6 @@ can be restored for 45 days.
 - API calls need Silicon Accounts to be up. Receiving webhooks does not.
 - `/readyz` fails when a database permission is missing. After a migration, run
   [grant-runtime.sql](../deploy/postgres/README.md) again.
+- Hook does not start when an address is set only under its name from before December 2026.
 - Losing `HOOK_ENCRYPTION_KEYS` makes every saved signing secret unreadable.
 - An older program refuses a newer database, so going back can mean restoring a backup.

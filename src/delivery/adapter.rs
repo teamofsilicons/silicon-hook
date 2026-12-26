@@ -13,7 +13,7 @@
 //!   doubling up to 5 minutes), so a queue of sends cannot turn one cause (an
 //!   unknown Ting app, Silicon Accounts unavailable) into a request per send.
 //!
-//! Nothing here runs unless `HOOK_TING_URL` is set.
+//! Nothing here runs unless `SILICON_TING_BACKEND_URL` is set.
 
 use std::{
     sync::Arc,

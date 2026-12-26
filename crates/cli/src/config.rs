@@ -72,10 +72,10 @@ fn set(cli: &Cli, key: &str, value: Option<&String>) -> CliResult<()> {
     }
     let value = value.map(|v| v.trim().to_owned());
     match (key, value.as_deref()) {
-        ("url", Some(url)) => {
+        ("backend-url", Some(url)) => {
             session::hook_client(url)?;
         }
-        ("accounts-url", Some(url)) => {
+        ("accounts-backend-url", Some(url)) => {
             session::sign_in(url)?;
         }
         ("silicon", Some(silicon)) => session::validate_silicon(silicon)?,
@@ -83,14 +83,14 @@ fn set(cli: &Cli, key: &str, value: Option<&String>) -> CliResult<()> {
     }
     let (mut locked, _) = Locked::open(false)?;
     let profile = locked.profile(&cli.profile);
-    if let (Some(session), "url" | "accounts-url") = (&profile.session, key) {
-        let bound = if key == "url" {
+    if let (Some(session), "backend-url" | "accounts-backend-url") = (&profile.session, key) {
+        let bound = if key == "backend-url" {
             &session.url
         } else {
             &session.accounts_url
         };
         let new = value.clone().unwrap_or_else(|| {
-            if key == "url" {
+            if key == "backend-url" {
                 silicon_hook_client::DEFAULT_URL.to_owned()
             } else {
                 silicon_hook_client::signin::DEFAULT_ACCOUNTS_URL.to_owned()
@@ -107,8 +107,10 @@ fn set(cli: &Cli, key: &str, value: Option<&String>) -> CliResult<()> {
         }
     }
     match key {
-        "url" => profile.url = value.map(|v| v.trim_end_matches('/').to_owned()),
-        "accounts-url" => profile.accounts_url = value.map(|v| v.trim_end_matches('/').to_owned()),
+        "backend-url" => profile.url = value.map(|v| v.trim_end_matches('/').to_owned()),
+        "accounts-backend-url" => {
+            profile.accounts_url = value.map(|v| v.trim_end_matches('/').to_owned());
+        }
         "silicon" => profile.silicon = value,
         _ => return Err(CliError::invalid(format!("unknown setting {key}"), "")),
     }

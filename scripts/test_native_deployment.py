@@ -42,12 +42,13 @@ class NativeDeployment(unittest.TestCase):
             'migration': {**common, 'HOOK_MIGRATOR_DATABASE_URL': 'postgres://postgres@127.0.0.1/hook_prod',
                           'HOOK_TEST_MIGRATOR_DATABASE_URL': 'postgres://postgres@127.0.0.1/hook_test'},
         }
-        accounts = {'HOOK_APP_SECRET': 'sa_app_0123456789abcdef', 'HOOK_ACCOUNTS_WEBHOOK_SECRET': 'whsec_0123456789'}
+        accounts = {'SILICON_HOOK_BACKEND_URL': 'https://hook.example', 'HOOK_APP_SECRET': 'sa_app_0123456789abcdef',
+                    'HOOK_ACCOUNTS_WEBHOOK_SECRET': 'whsec_0123456789'}
         planned, missing = install.plan(values, accounts)
         self.assertEqual(missing, [])
         self.assertEqual(planned['api'], {
             'HOOK_ENVIRONMENT': 'production', 'HOOK_DATABASE_URL': 'postgres://api@127.0.0.1/hook_prod',
-            'ACCOUNTS_URL': 'https://accounts.teamofsilicons.com', **accounts})
+            **accounts})
         self.assertEqual(planned['worker'], {'HOOK_ENVIRONMENT': 'production',
                                              'HOOK_DATABASE_URL': 'postgres://worker@127.0.0.1/hook_prod'})
         self.assertEqual(set(planned['migration']), {'HOOK_ENVIRONMENT', 'HOOK_MIGRATOR_DATABASE_URL'})
@@ -56,17 +57,31 @@ class NativeDeployment(unittest.TestCase):
         # Hook records no telemetry: its 1.0.0 settings leave the worker.
         self.assertTrue({'HOOK_TELEMETRY', 'HOOK_TELEMETRY_TABLE_KEY', 'HOOK_TELEMETRY_SPOOL_DIR'}
                         <= set(report['worker']['removed']))
-        self.assertNotIn('HOOK_TING_URL', planned['api'])
-        self.assertEqual(report['api']['added'], ['ACCOUNTS_URL', 'HOOK_ACCOUNTS_WEBHOOK_SECRET', 'HOOK_APP_SECRET'])
+        self.assertNotIn('SILICON_TING_BACKEND_URL', planned['api'])
+        self.assertEqual(report['api']['added'], ['HOOK_ACCOUNTS_WEBHOOK_SECRET', 'HOOK_APP_SECRET',
+                                                    'SILICON_HOOK_BACKEND_URL'])
         self.assertNotIn('sa_app_0123456789abcdef', json.dumps(report))
         # A later release carries the secrets over without the file.
         again, missing = install.plan(planned, {})
         self.assertEqual((again, missing), (planned, []))
         # Without them the install is refused before anything changes.
-        self.assertEqual(install.plan(values, {})[1], ['HOOK_APP_SECRET', 'HOOK_ACCOUNTS_WEBHOOK_SECRET'])
+        self.assertEqual(install.plan(values, {})[1],
+                         ['SILICON_HOOK_BACKEND_URL', 'HOOK_APP_SECRET', 'HOOK_ACCOUNTS_WEBHOOK_SECRET'])
         # Secrets never reach the worker or the migrator, even if set there by hand.
         values['worker']['HOOK_APP_SECRET'] = 'misplaced'
         self.assertNotIn('HOOK_APP_SECRET', install.plan(values, accounts)[0]['worker'])
+
+    def test_addresses_under_their_former_names_are_asked_for_again(self):
+        api = {'HOOK_ENVIRONMENT': 'production', 'HOOK_APP_SECRET': 'sa_app_0123456789abcdef',
+               'HOOK_ACCOUNTS_WEBHOOK_SECRET': 'whsec_0123456789', 'HOOK_PUBLIC_BASE_URL': 'https://old.example',
+               'ACCOUNTS_URL': 'https://accounts.example', 'HOOK_TING_URL': 'https://ting.example'}
+        values = {'api': api, 'worker': {'HOOK_PUBLIC_BASE_URL': 'https://old.example'}, 'migration': {}}
+        self.assertEqual(install.plan(values, {})[1], ['SILICON_HOOK_BACKEND_URL', 'SILICON_TING_BACKEND_URL'])
+        new = {'SILICON_HOOK_BACKEND_URL': 'https://new.example', 'SILICON_TING_BACKEND_URL': 'https://ting.example'}
+        planned, missing = install.plan(values, new)
+        self.assertEqual(missing, [])
+        self.assertEqual(planned['worker'], {})
+        self.assertFalse({'HOOK_PUBLIC_BASE_URL', 'ACCOUNTS_URL', 'HOOK_TING_URL'} & set(planned['api']))
 
     def test_accounts_file_must_be_private_and_only_name_accounts_settings(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -97,7 +112,8 @@ class NativeDeployment(unittest.TestCase):
                                 ('migration', 'HOOK_MIGRATOR_DATABASE_URL=postgres://postgres@127.0.0.1/hook_prod\n')):
                 (root / (role + '.env')).write_text('HOOK_ENVIRONMENT=production\nHOOK_IAM_APP_SECRET=old-secret\n' + extra)
             accounts = root / 'accounts.env'
-            accounts.write_text('HOOK_APP_SECRET=sa_app_0123456789abcdef\nHOOK_ACCOUNTS_WEBHOOK_SECRET=whsec_0123456789\n')
+            accounts.write_text('SILICON_HOOK_BACKEND_URL=https://hook.example\n'
+                                'HOOK_APP_SECRET=sa_app_0123456789abcdef\nHOOK_ACCOUNTS_WEBHOOK_SECRET=whsec_0123456789\n')
             accounts.chmod(0o600)
             output = io.StringIO()
             with patch.object(install, 'ROOT', root), patch.object(install, 'CONFIG', root / 'absent'), \
@@ -119,7 +135,8 @@ class NativeDeployment(unittest.TestCase):
                     patch.object(install, 'verify', return_value={'release_id': '123456abcdef'}), \
                     patch('sys.argv', ['install.py']), redirect_stdout(output):
                 install.main()
-            self.assertEqual(json.loads(output.getvalue())['missing'], ['HOOK_APP_SECRET', 'HOOK_ACCOUNTS_WEBHOOK_SECRET'])
+            self.assertEqual(json.loads(output.getvalue())['missing'],
+                             ['SILICON_HOOK_BACKEND_URL', 'HOOK_APP_SECRET', 'HOOK_ACCOUNTS_WEBHOOK_SECRET'])
 
     @patch.object(install.platform, 'system', return_value='Linux')
     @patch.object(install.platform, 'machine', return_value='aarch64')

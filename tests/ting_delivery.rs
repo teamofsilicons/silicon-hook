@@ -1,4 +1,4 @@
-//! Delivery through Ting in the Silicon Accounts era: with `HOOK_TING_URL`
+//! Delivery through Ting in the Silicon Accounts era: with `SILICON_TING_BACKEND_URL`
 //! set, every accepted event is queued for its Silicon (and observing
 //! Carbons) and sent with a Silicon Accounts proof; without it nothing is
 //! queued and the API says delivery is off.
@@ -358,7 +358,7 @@ async fn without_ting_nothing_is_queued_and_the_api_says_delivery_is_off() -> Re
     assert!(
         status["reason"]
             .as_str()
-            .is_some_and(|reason| reason.contains("HOOK_TING_URL"))
+            .is_some_and(|reason| reason.contains("SILICON_TING_BACKEND_URL"))
     );
     let (_, ready) = api.call(Method::GET, "/readyz", None, None).await?;
     assert_eq!(ready["delivery"]["ting"], "disabled");

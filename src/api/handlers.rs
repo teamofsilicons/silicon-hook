@@ -60,7 +60,7 @@ pub(super) async fn readiness(
     } else {
         serde_json::json!({
             "ting": "disabled",
-            "detail": "HOOK_TING_URL is not set: Hook receives, verifies and stores events, and delivers none through Ting."
+            "detail": "SILICON_TING_BACKEND_URL is not set: Hook receives, verifies and stores events, and delivers none through Ting."
         })
     };
     Ok(Json(

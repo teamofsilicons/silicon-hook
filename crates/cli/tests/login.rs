@@ -409,6 +409,36 @@ async fn an_unreadable_state_file_is_reported_and_a_new_sign_in_recovers() {
     );
 }
 
+/// The production addresses changed in December 2026. A sign-in belongs to the address
+/// it was made at, so it is not sent to the new one: the account signs in again.
+#[tokio::test]
+async fn a_sign_in_from_before_the_address_change_asks_for_a_new_one() {
+    let home = Home::new();
+    std::fs::create_dir_all(home.state_dir()).expect("dir");
+    home.write_state(
+        &json!({"schema": 1, "profiles": {"default": {"silicon": "si:scout",
+        "session": {
+            "app_id": "hook", "accounts_url": "https://accounts.teamofsilicons.com",
+            "url": "https://api.hook.teamofsilicons.com",
+            "access_token": "at_before", "refresh_token": "sar_before",
+            "expires_at": 4_000_000_000_i64, "scope": "profile",
+            "account": {"uuid": "Sx1", "kind": "silicon", "id": "si:scout"},
+            "method": "slt", "signed_in_at": 1_790_000_000
+        }}}}),
+    );
+    let before = home.state();
+    let list = support::hook_env(Some(&home.0), &[], &["--json", "list"], None).await;
+    assert_eq!(list.code(), 3);
+    let error = &list.error()["error"];
+    assert_eq!(error["code"], "signed_in_elsewhere");
+    assert!(
+        error["hint"]
+            .as_str()
+            .is_some_and(|hint| hint.contains("hook login"))
+    );
+    assert_eq!(home.state(), before, "settings and sign-in are kept");
+}
+
 #[tokio::test]
 async fn a_session_is_only_used_with_the_services_it_signed_in_with() {
     let server = start().await;
@@ -422,8 +452,11 @@ async fn a_session_is_only_used_with_the_services_it_signed_in_with() {
     let elsewhere = support::hook_env(
         Some(&home.0),
         &[
-            ("ACCOUNTS_URL", "https://accounts.teamofsilicons.com"),
-            ("SILICON_HOOK_URL", &server.url),
+            (
+                "SILICON_ACCOUNTS_BACKEND_URL",
+                "https://accounts.teamofsilicons.com",
+            ),
+            ("SILICON_HOOK_BACKEND_URL", &server.url),
         ],
         &["login", "status", "--json"],
         None,
@@ -434,8 +467,8 @@ async fn a_session_is_only_used_with_the_services_it_signed_in_with() {
     let other_hook = support::hook_env(
         Some(&home.0),
         &[
-            ("ACCOUNTS_URL", &server.url),
-            ("SILICON_HOOK_URL", "http://127.0.0.1:9"),
+            ("SILICON_ACCOUNTS_BACKEND_URL", &server.url),
+            ("SILICON_HOOK_BACKEND_URL", "http://127.0.0.1:9"),
         ],
         &["--json", "list"],
         None,
@@ -529,8 +562,8 @@ async fn refreshing_waits_for_the_state_lock_and_then_happens_once() {
                 .env("PATH", "/usr/bin:/bin")
                 .env("HOME", &home.0)
                 .env("SILICON_HOME", &home.0)
-                .env("ACCOUNTS_URL", &server.url)
-                .env("SILICON_HOOK_URL", &server.url)
+                .env("SILICON_ACCOUNTS_BACKEND_URL", &server.url)
+                .env("SILICON_HOOK_BACKEND_URL", &server.url)
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped())
                 .spawn()
