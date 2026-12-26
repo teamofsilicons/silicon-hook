@@ -8,7 +8,8 @@
 //! roles are dropped when the handle is dropped, even after a panic.
 //!
 //! When the variable is unset, [`TestDatabase::create`] returns `None` and the
-//! caller skips with the printed reason.
+//! caller skips with the printed reason. On GitHub it is an error instead, so
+//! that a green run always means that the database tests ran.
 #![allow(dead_code, reason = "each test target uses a different subset")]
 
 use std::{
@@ -49,9 +50,13 @@ impl TestDatabase {
     /// Creates an empty database, or returns `None` when no server is configured.
     ///
     /// # Errors
-    /// Returns an error when the server is configured but unusable.
+    /// Returns an error when the server is configured but unusable, and on
+    /// GitHub also when none is configured.
     pub async fn create() -> Result<Option<Self>> {
         let Ok(raw) = std::env::var(POSTGRES_URL_ENV) else {
+            if std::env::var_os("GITHUB_ACTIONS").is_some() {
+                bail!("{POSTGRES_URL_ENV} is not set, and on GitHub no database test may skip");
+            }
             eprintln!(
                 "skipping: {POSTGRES_URL_ENV} is not set (for example \
                  postgres://postgres@127.0.0.1:5460/postgres)"

@@ -72,7 +72,7 @@ HOOK_TEST_POSTGRES_URL=postgres://postgres@127.0.0.1:5432/postgres \
 ```
 
 Without `HOOK_TEST_POSTGRES_URL` the database tests skip themselves, so a green run then
-proves less. Tests of whole requests are in `../tests`.
+proves less. On GitHub they fail instead. Tests of whole requests are in `../tests`.
 
 ## Settings and addresses
 
