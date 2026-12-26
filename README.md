@@ -224,6 +224,8 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 
 Database tests create and drop their own database and runtime roles on the
 server `HOOK_TEST_POSTGRES_URL` names (an administrator URL) and skip, saying
-why, without it. The same gates run in `.github/workflows/ci.yml`, on `main` and on
-pull requests that are not drafts. Releases are
+why, without it. On `main` and on pull requests that are not drafts, the same gates
+run for what a change touches: `.github/workflows/backend.yml` for the server, the CLI
+and the image of a pod, `.github/workflows/web.yml` for the web console, the guides and
+the scripts. A change of text only, like this file, runs nothing. Releases are
 built by `.github/workflows/release.yml` ([releases](docs/releases.md)).

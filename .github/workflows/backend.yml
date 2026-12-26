@@ -1,17 +1,41 @@
-name: CI
+name: Backend
 
-# A branch is checked through its pull request, once that is no longer a draft.
+# Checks the server, the CLI and the image a pod runs when something they are built from changes.
+# The website and the guides have web.yml, and a change of text only runs nothing.
+# pod.yml does this for pushes to next/pods. It goes away when that branch is merged.
 on:
   push:
     branches: [main]
+    paths: &built_from
+      - src/**
+      - crates/**
+      - migrations/**
+      - tests/**
+      - examples/**
+      - openapi.yaml
+      - build.rs
+      - Cargo.*
+      - rust-toolchain.toml
+      - deny.toml
+      - Dockerfile
+      - .dockerignore
+      - deploy/pod.yaml
+      - deploy/pods/**
+      - deploy/postgres/**
+      - .github/workflows/backend.yml
+      # Text. web.yml checks the guides that the CLI carries.
+      - "!**/README.md"
+      - "!crates/cli/docs/**"
+  # A branch is checked through its pull request, once that is no longer a draft.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+    paths: *built_from
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: backend-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -38,15 +62,14 @@ jobs:
       HOOK_TEST_POSTGRES_URL: postgres://postgres@127.0.0.1:5432/postgres
     steps:
       - name: Check out the repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install the pinned Rust toolchain
         run: |
-          rustup toolchain install 1.98.0 --profile minimal --component clippy,rustfmt
-          rustup default 1.98.0
+          rustup toolchain install 1.101.0 --profile minimal --component clippy,rustfmt
+          rustup default 1.101.0
 
-      - name: Check bundled CLI guides
-        run: python3 scripts/bundle-cli-docs.py --check
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Check formatting
         run: cargo fmt --all --check
@@ -77,43 +100,18 @@ jobs:
       - name: Enforce dependency policy
         run: cargo deny --locked check
 
-  frontend:
-    name: Next.js console and Accounts session
-    if: ${{ !github.event.pull_request.draft }}
-    runs-on: ubuntu-24.04
-    container: node:24-bookworm
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: web
+  image:
+    name: Image and all backend tests against it
+    # One after the other: web.yml may run at the same time, and Hook uses at most two machines at once.
+    needs: quality
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
     steps:
       - name: Check out the repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Enable the pinned package manager
-        run: corepack enable
-      - name: Install locked frontend dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Check types and lint
-        run: pnpm typecheck && pnpm lint
-      - name: Check Accounts session security
-        run: pnpm test
-      - name: Build the standalone Next.js console
-        run: NEXT_OUTPUT=standalone pnpm build
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-  docs:
-    name: Documentation, packaging and deployment scripts
-    if: ${{ !github.event.pull_request.draft }}
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: 24
-      - name: Test the Silicon Apps packager and the deployment installer
-        run: python3 -m unittest discover -s scripts -p 'test_*.py'
-      - name: Install the documentation site's locked dependencies
-        run: npm ci --prefix docs-site
-      - name: Build the documentation site
-        run: npm run build --prefix docs-site
-      - name: Check every page's links and anchors
-        run: npm run check --prefix docs-site
+      - name: Build the image
+        run: docker build --build-arg "HOOK_BUILD_COMMIT=$GITHUB_SHA" --tag hook-server .
+
+      - name: Run all backend tests against the image
+        run: bash deploy/pods/test.sh hook-server

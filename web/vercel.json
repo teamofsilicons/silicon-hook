@@ -5,7 +5,8 @@
   "buildCommand": "pnpm typecheck && pnpm build",
   "git": {
     "deploymentEnabled": {
-      "next/pods": false
+      "next/pods": false,
+      "next/pods-test": false
     }
   }
 }

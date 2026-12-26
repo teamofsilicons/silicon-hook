@@ -1,0 +1,83 @@
+name: Web, guides and scripts
+
+# Checks the web console, the guides and their website, and the scripts when they change.
+# The jobs run one after the other. The server has backend.yml, and a change of text only runs nothing.
+on:
+  push:
+    branches: [main]
+    paths: &checked
+      - web/**
+      - docs/**
+      - docs-site/**
+      - scripts/**
+      # The guides the CLI carries, and what the website takes from elsewhere.
+      - crates/cli/docs/**
+      - crates/client/Cargo.toml
+      - openapi.yaml
+      # The tests in scripts/ test these programs.
+      - deploy/native/**
+      - .github/workflows/web.yml
+      # Text that nothing is built from
+      - "!web/*.md"
+      - "!docs-site/README.md"
+      - "!scripts/README.md"
+      - "!deploy/native/README.md"
+  # A branch is checked through its pull request, once that is no longer a draft.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: *checked
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    name: Documentation, packaging and deployment scripts
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Check bundled CLI guides
+        run: python3 scripts/bundle-cli-docs.py --check
+      - name: Test the Silicon Apps packager and the deployment installer
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Install the documentation site's locked dependencies
+        run: npm ci --prefix docs-site
+      - name: Build the documentation site
+        run: npm run build --prefix docs-site
+      - name: Check every page's links and anchors
+        run: npm run check --prefix docs-site
+
+  frontend:
+    name: Next.js console and Accounts session
+    # Runs after the guides, also when they failed: it says something else.
+    needs: docs
+    if: ${{ !cancelled() && !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    container: node:26-trixie
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Enable the pinned package manager
+        run: npm install --global corepack@0.37.0 && corepack enable
+      - name: Install locked frontend dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Check types and lint
+        run: pnpm typecheck && pnpm lint
+      - name: Check Accounts session security
+        run: pnpm test
+      - name: Build the standalone Next.js console
+        run: NEXT_OUTPUT=standalone pnpm build
