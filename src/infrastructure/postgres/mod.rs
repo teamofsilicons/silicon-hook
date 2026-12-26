@@ -57,12 +57,12 @@ pub(crate) const ACCOUNTS_ERA_ORG: &str = "accounts";
 
 /// Maximum interval in which an encrypted one-time secret may be replayed.
 pub const SECRET_REPLAY_WINDOW: time::Duration = time::Duration::minutes(10);
-/// Maximum estimated serialized size of one history page.
+/// Maximum size of one history page as JSON.
 ///
 /// A single record is always returned even if it exceeds this budget. The
 /// ingress limit keeps that exceptional case bounded, while the continuation
 /// cursor prevents a caller-selected item limit from multiplying memory use.
-pub const HISTORY_PAGE_BYTE_BUDGET: usize = 16 * 1024 * 1024;
+pub const HISTORY_PAGE_BYTE_BUDGET: usize = 4 * 1024 * 1024;
 /// Largest number of history records one request may ask for.
 pub const MAX_HISTORY_LIMIT: u32 = 10_000;
 

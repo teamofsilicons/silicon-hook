@@ -369,7 +369,10 @@ first, for the whole Silicon or one hook. Each record has `id`,
 `silicon: {uuid, id}`, `hook_id`, `provider`, `delivery_sequence`, `summary`,
 `received_at` and the captured `request` (`method`, `url`, `path`,
 `query_string`, `headers`, `content_type`, `body` or `body_base64`,
-`remote_ip`). A 16 MiB page budget may shorten a page; follow `next_cursor`.
+`remote_ip`). A page holds at most about 4 MiB of JSON, and a larger record comes
+alone, so a page may be shorter than `limit`; follow `next_cursor`. An account
+gets two answers with captured requests at a time, and more requests wait their
+turn. An answer that is not read within 60 seconds is cut off.
 Kept 14 days. The value of an `Authorization` header is the provider's own
 sign-in, so `headers` shows `[REDACTED]` in its place (cut to the length of a
 shorter value). Everything else is exactly what the provider sent.

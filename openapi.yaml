@@ -2249,7 +2249,7 @@ components:
     EventPage:
       type: object
       additionalProperties: false
-      description: The item limit is a ceiling; a 16 MiB page budget may produce a
+      description: The item limit is a ceiling; a page budget of about 4 MiB may produce a
         shorter page with a continuation cursor.
       required:
       - items

@@ -8,6 +8,7 @@ mod dto;
 mod extractors;
 mod handlers;
 mod middleware;
+mod pages;
 mod places;
 mod routes;
 mod scope;
@@ -61,6 +62,7 @@ pub fn router(dependencies: ApiDependencies, server: &ServerSettings) -> axum::R
             application: dependencies.application,
             trusted_proxies: dependencies.trusted_proxies,
             readiness: dependencies.readiness,
+            pages: Arc::default(),
         },
         server,
     )

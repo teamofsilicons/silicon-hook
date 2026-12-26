@@ -1,12 +1,13 @@
 //! HTTP handlers that translate between transport and application contracts.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use axum::{
     Extension, Json,
     body::Bytes,
     extract::{Path, Query, rejection::QueryRejection},
     http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header},
+    response::Response,
 };
 use serde::de::DeserializeOwned;
 
@@ -14,11 +15,13 @@ use super::{
     auth,
     dto::{
         AccountResponse, BlockedRequestResponse, CreateHookRequest, EventResponse, HealthResponse,
-        HistoryPageResponse, HistoryQuery, HookPageResponse, HookResponse, HookWithSecretResponse,
-        ListHooksQuery, OneTimeSecret, ReceiptResponse, SetHooksEnabledRequest,
-        SigningSecretResponse, UpdateHookRequest, VersionResponse,
+        HistoryQuery, HookPageResponse, HookResponse, HookWithSecretResponse, ListHooksQuery,
+        OneTimeSecret, ReceiptResponse, SetHooksEnabledRequest, SigningSecretResponse,
+        UpdateHookRequest, VersionResponse,
     },
     extractors::{self, PeerAddress},
+    pages::Room,
+    places::Working,
     state::ApiState,
 };
 use crate::{
@@ -309,137 +312,127 @@ pub(super) async fn rotate_hook_endpoint(
 
 pub(super) async fn list_events(
     Extension(state): Extension<ApiState>,
+    Extension(working): Extension<Arc<Working>>,
     Path(silicon): Path<String>,
     query: Result<Query<HistoryQuery>, QueryRejection>,
     headers: HeaderMap,
-) -> Result<Json<HistoryPageResponse<EventResponse>>, AppError> {
-    let command = history_command(&state, &silicon, None, query, &headers).await?;
-    let silicon = command.authorization.silicon().clone();
-    let page = state
-        .application
-        .list_events(command)
-        .await
-        .map_err(map_application_error)?;
-    Ok(Json(HistoryPageResponse {
-        items: page
-            .items
-            .iter()
-            .map(|event| EventResponse::new(event, &silicon))
-            .collect(),
-        next_cursor: page.next_cursor,
-    }))
+) -> Result<Response, AppError> {
+    let (command, room) =
+        history_command(&state, &silicon, None, query, &headers, &working).await?;
+    events_page(&state, command, room).await
 }
 
 pub(super) async fn list_hook_events(
     Extension(state): Extension<ApiState>,
+    Extension(working): Extension<Arc<Working>>,
     Path((silicon, hook_id)): Path<(String, String)>,
     query: Result<Query<HistoryQuery>, QueryRejection>,
     headers: HeaderMap,
-) -> Result<Json<HistoryPageResponse<EventResponse>>, AppError> {
-    let hook_id = parse_hook_id(&hook_id)?;
-    let command = history_command(&state, &silicon, Some(hook_id), query, &headers).await?;
+) -> Result<Response, AppError> {
+    let hook_id = Some(parse_hook_id(&hook_id)?);
+    let (command, room) =
+        history_command(&state, &silicon, hook_id, query, &headers, &working).await?;
+    events_page(&state, command, room).await
+}
+
+pub(super) async fn list_blocked_requests(
+    Extension(state): Extension<ApiState>,
+    Extension(working): Extension<Arc<Working>>,
+    Path(silicon): Path<String>,
+    query: Result<Query<HistoryQuery>, QueryRejection>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let (command, room) =
+        history_command(&state, &silicon, None, query, &headers, &working).await?;
+    blocked_page(&state, command, room).await
+}
+
+pub(super) async fn list_hook_blocked_requests(
+    Extension(state): Extension<ApiState>,
+    Extension(working): Extension<Arc<Working>>,
+    Path((silicon, hook_id)): Path<(String, String)>,
+    query: Result<Query<HistoryQuery>, QueryRejection>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let hook_id = Some(parse_hook_id(&hook_id)?);
+    let (command, room) =
+        history_command(&state, &silicon, hook_id, query, &headers, &working).await?;
+    blocked_page(&state, command, room).await
+}
+
+async fn events_page(
+    state: &ApiState,
+    command: ListHistoryCommand,
+    room: Room,
+) -> Result<Response, AppError> {
     let silicon = command.authorization.silicon().clone();
     let page = state
         .application
         .list_events(command)
         .await
         .map_err(map_application_error)?;
-    Ok(Json(HistoryPageResponse {
-        items: page
-            .items
-            .iter()
-            .map(|event| EventResponse::new(event, &silicon))
-            .collect(),
-        next_cursor: page.next_cursor,
-    }))
+    room.page(page, |event| EventResponse::new(event, &silicon))
 }
 
-pub(super) async fn list_blocked_requests(
-    Extension(state): Extension<ApiState>,
-    Path(silicon): Path<String>,
-    query: Result<Query<HistoryQuery>, QueryRejection>,
-    headers: HeaderMap,
-) -> Result<Json<HistoryPageResponse<BlockedRequestResponse>>, AppError> {
-    let command = history_command(&state, &silicon, None, query, &headers).await?;
+async fn blocked_page(
+    state: &ApiState,
+    command: ListHistoryCommand,
+    room: Room,
+) -> Result<Response, AppError> {
     let silicon = command.authorization.silicon().clone();
     let page = state
         .application
         .list_blocked_requests(command)
         .await
         .map_err(map_application_error)?;
-    Ok(Json(HistoryPageResponse {
-        items: page
-            .items
-            .iter()
-            .map(|blocked| BlockedRequestResponse::new(blocked, &silicon))
-            .collect(),
-        next_cursor: page.next_cursor,
-    }))
-}
-
-pub(super) async fn list_hook_blocked_requests(
-    Extension(state): Extension<ApiState>,
-    Path((silicon, hook_id)): Path<(String, String)>,
-    query: Result<Query<HistoryQuery>, QueryRejection>,
-    headers: HeaderMap,
-) -> Result<Json<HistoryPageResponse<BlockedRequestResponse>>, AppError> {
-    let hook_id = parse_hook_id(&hook_id)?;
-    let command = history_command(&state, &silicon, Some(hook_id), query, &headers).await?;
-    let silicon = command.authorization.silicon().clone();
-    let page = state
-        .application
-        .list_blocked_requests(command)
-        .await
-        .map_err(map_application_error)?;
-    Ok(Json(HistoryPageResponse {
-        items: page
-            .items
-            .iter()
-            .map(|blocked| BlockedRequestResponse::new(blocked, &silicon))
-            .collect(),
-        next_cursor: page.next_cursor,
-    }))
+    room.page(page, |blocked| {
+        BlockedRequestResponse::new(blocked, &silicon)
+    })
 }
 
 /// Hydrates one delivered event reference with the caller's own access.
 pub(super) async fn get_event(
     Extension(state): Extension<ApiState>,
+    Extension(working): Extension<Arc<Working>>,
     Path((silicon, event_id)): Path<(String, String)>,
     headers: HeaderMap,
-) -> Result<(HeaderMap, Json<EventResponse>), AppError> {
+) -> Result<(HeaderMap, Response), AppError> {
     let event_id: EventId = event_id
         .parse()
         .map_err(|_| AppError::validation("invalid_event_id"))?;
-    let (_, authorization) = auth::authorize(&state, &headers, &silicon).await?;
+    let (caller, authorization) = auth::authorize(&state, &headers, &silicon).await?;
+    let room = state.pages.room(caller.actor.uuid(), &working).await?;
     let event = state
         .application
         .get_event(&authorization, event_id)
         .await
         .map_err(map_application_error)?;
-    Ok((
-        secret_response_headers(),
-        Json(EventResponse::new(&event, authorization.silicon())),
-    ))
+    let answer = room.record(&EventResponse::new(&event, authorization.silicon()))?;
+    Ok((secret_response_headers(), answer))
 }
 
+/// Checks the caller, then waits for room for the page.
 async fn history_command(
     state: &ApiState,
     silicon: &str,
     hook_id: Option<HookId>,
     query: Result<Query<HistoryQuery>, QueryRejection>,
     headers: &HeaderMap,
-) -> Result<ListHistoryCommand, AppError> {
+    working: &Working,
+) -> Result<(ListHistoryCommand, Room), AppError> {
     let Query(query) = query.map_err(|_| AppError::validation("invalid_query"))?;
     if hook_id.is_some() && query.hook_id.is_some_and(|filter| Some(filter) != hook_id) {
         return Err(AppError::validation("invalid_hook_id"));
     }
-    let (_, authorization) = auth::authorize(state, headers, silicon).await?;
-    Ok(ListHistoryCommand {
+    let (caller, authorization) = auth::authorize(state, headers, silicon).await?;
+    let room = state.pages.room(caller.actor.uuid(), working).await?;
+    let command = ListHistoryCommand {
         authorization,
         hook_id: hook_id.or(query.hook_id),
         limit: query.limit,
         cursor: query.cursor,
-    })
+    };
+    Ok((command, room))
 }
 
 pub(super) async fn receive(

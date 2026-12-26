@@ -869,6 +869,16 @@ async fn retention_purges_logs_after_fourteen_days_and_forgets_stale_blocks() ->
     Ok(())
 }
 
+/// How long the bodies of these events are as JSON.
+fn json_length(events: &[EventRecord]) -> Result<usize> {
+    let mut length = 0;
+    for event in events {
+        let body = event.request().body_text().unwrap_or_default();
+        length += serde_json::to_string(body)?.len();
+    }
+    Ok(length)
+}
+
 #[tokio::test]
 async fn history_page_budget_preserves_keyset_continuation() -> Result<()> {
     const EVENT_COUNT: usize = 20;
@@ -891,9 +901,11 @@ async fn history_page_budget_preserves_keyset_continuation() -> Result<()> {
         "create-bulk-0001",
     )
     .await?;
-    let body: &'static [u8] = Box::leak(vec![b'x'; BODY_BYTES].into_boxed_slice());
     let mut expected = Vec::with_capacity(EVENT_COUNT);
-    for _ in 0..EVENT_COUNT {
+    for number in 0..EVENT_COUNT {
+        // JSON writes every fourth one six times as long, which is more than a page has room for.
+        let byte = if number % 4 == 0 { 1 } else { b'x' };
+        let body: &'static [u8] = Box::leak(vec![byte; BODY_BYTES].into_boxed_slice());
         let ReceiveOutcome::Accepted(event) = receive(
             &application,
             &identity,
@@ -934,6 +946,12 @@ async fn history_page_budget_preserves_keyset_continuation() -> Result<()> {
         assert!(
             page.items.len() < EVENT_COUNT,
             "the byte budget splits the history"
+        );
+        let json = json_length(&page.items)?;
+        assert!(
+            page.items.len() == 1 || json <= HISTORY_PAGE_BYTE_BUDGET,
+            "{} events are {json} bytes of JSON",
+            page.items.len()
         );
         actual.extend(page.items.iter().map(EventRecord::id));
         if first_cursor.is_none() {

@@ -42,7 +42,7 @@ STOP_LIMIT = 25
 CERTIFICATES = "/certificates"
 TLS = f"?sslmode=verify-full&sslrootcert={CERTIFICATES}/rds.pem"
 # Every check has to run: a test that tested nothing is a failure.
-CHECKS = 17 + WITH_API_TEST
+CHECKS = 18 + WITH_API_TEST
 SILICON, CUSTODIAN, STRANGER = "SPodCos1", "CPodAlice1", "CPodBob1"
 
 results = []  # (title, passed, only needed when two copies run next to each other)
