@@ -67,16 +67,16 @@ impl StubTing {
     }
 
     fn calls(&self, path: &str) -> Vec<(String, Value)> {
-        self.calls
-            .lock()
-            .map(|calls| {
+        self.calls.lock().map_or_else(
+            |_| Vec::new(),
+            |calls| {
                 calls
                     .iter()
                     .filter(|(called, _, _)| called == path)
                     .map(|(_, authorization, body)| (authorization.clone(), body.clone()))
                     .collect()
-            })
-            .unwrap_or_default()
+            },
+        )
     }
 }
 
@@ -353,7 +353,7 @@ async fn a_refused_proof_pauses_proof_requests_while_sends_stay_queued() -> Resu
         1,
         "one request, then a pause"
     );
-    assert!(ting.calls("send").is_empty());
+    assert_eq!(ting.calls("send").len(), 0);
     assert_eq!(
         queued(&api).await?.len(),
         5,
