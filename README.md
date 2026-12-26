@@ -156,7 +156,7 @@ with Silicon Accounts and calls the API for them.
 
 ## Local development
 
-Rust 1.98 and PostgreSQL 18 are needed (16 still works). Copy `.env.example` to `.env`; point
+Rust 1.101 and PostgreSQL 18 are needed (16 still works). Copy `.env.example` to `.env`; point
 `SILICON_ACCOUNTS_BACKEND_URL` at a Silicon Accounts backend (a local stack works over plain `http` on
 loopback) and set `HOOK_APP_SECRET` to Hook's app secret there. Then:
 

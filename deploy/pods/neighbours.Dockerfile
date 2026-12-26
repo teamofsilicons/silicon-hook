@@ -1,7 +1,10 @@
 # Stand-ins for Silicon Accounts and Ting (examples/pod_neighbours.rs), only for
 # the tests in this folder. Never deployed.
-FROM rust:1.98.0-bookworm AS build
+FROM rust:1-trixie AS build
 WORKDIR /src
+# The image brings rustup; rust-toolchain.toml says which Rust it uses.
+COPY rust-toolchain.toml ./
+RUN rustup toolchain install
 COPY Cargo.toml Cargo.lock build.rs openapi.yaml ./
 COPY migrations ./migrations
 COPY deploy/postgres/grant-runtime.sql ./deploy/postgres/
@@ -13,6 +16,6 @@ COPY tests ./tests
 RUN CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p silicon-hook --example pod_neighbours \
     && install -D target/debug/examples/pod_neighbours /out/pod_neighbours
 
-FROM gcr.io/distroless/cc-debian12:nonroot
+FROM gcr.io/distroless/cc-debian13:nonroot
 COPY --from=build /out/pod_neighbours /pod_neighbours
 ENTRYPOINT ["/pod_neighbours"]

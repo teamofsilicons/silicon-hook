@@ -56,7 +56,7 @@ The folders depend on each other in one direction: `domain` (rules, no network o
 
 ## Run and test
 
-You need Rust 1.98 and PostgreSQL 18. Copy `.env.example` to `.env` and set
+You need Rust 1.101 and PostgreSQL 18. Copy `.env.example` to `.env` and set
 `HOOK_APP_SECRET`.
 
 ```sh
