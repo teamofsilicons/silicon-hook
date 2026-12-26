@@ -116,14 +116,15 @@ ignored by git.
 
 ### 1.1.5
 
+**Sign in once more after updating** (`hook login`); a Silicon first needs
+`silicon-accounts` 0.9.0. A sign-in is only sent to the addresses it was made with.
+
 - Hook's backend is `https://backend.hook.teamofsilicons.com`, and Hook calls Silicon
   Accounts at `https://backend.accounts.teamofsilicons.com`. Earlier versions of `hook`
   stop working: update it.
 - **Webhook URLs change.** `https://api.hook.teamofsilicons.com` no longer receives
   webhooks. Give each provider the hook's new URL; `hook list` prints it. The
   hook, its key, its settings and its history stay as they are.
-- **Sign in once more after updating** (`hook login`). A sign-in is only sent to the
-  addresses it was made with.
 - `--backend-url` and `--accounts-backend-url`, with `SILICON_HOOK_BACKEND_URL` and
   `SILICON_ACCOUNTS_BACKEND_URL`, choose other backends. They replace `--url`,
   `--accounts-url`, `SILICON_HOOK_URL` and `ACCOUNTS_URL`, which are gone.
