@@ -42,7 +42,7 @@ import urllib.request
 
 QUERY = ("SELECT iam_public_id, kind FROM hook_private.identity_links "
          "WHERE in_hook_data ORDER BY iam_public_id")
-DEFAULT_ACCOUNTS_URL = "https://accounts.teamofsilicons.com"
+ACCOUNTS_BACKEND = "https://backend.accounts.teamofsilicons.com"  # as in src/endpoints.rs
 INTERVAL = 0.11  # about 545 lookups a minute
 
 
@@ -146,9 +146,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--database-url", default=os.environ.get("HOOK_MIGRATOR_DATABASE_URL"),
                         help="the migrator's PostgreSQL URL (default: HOOK_MIGRATOR_DATABASE_URL)")
-    parser.add_argument("--accounts-url", default=os.environ.get("ACCOUNTS_API_URL") or os.environ.get("ACCOUNTS_URL")
-                        or DEFAULT_ACCOUNTS_URL, help="Silicon Accounts (default: ACCOUNTS_API_URL, ACCOUNTS_URL, "
-                        "then production)")
+    parser.add_argument("--accounts-backend-url", dest="accounts_url",
+                        default=os.environ.get("SILICON_ACCOUNTS_BACKEND_URL") or ACCOUNTS_BACKEND,
+                        help="the Silicon Accounts backend (default: SILICON_ACCOUNTS_BACKEND_URL, then production)")
     parser.add_argument("--app-id", default=os.environ.get("HOOK_APP_ID", "hook"))
     parser.add_argument("--secret-file", type=Path, help="a file holding Hook's app secret (else HOOK_APP_SECRET)")
     parser.add_argument("--out", type=Path, required=True, help="the mapping CSV to write")

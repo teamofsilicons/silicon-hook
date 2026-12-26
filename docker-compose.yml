@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16-bookworm
+    image: postgres:18-bookworm
     environment:
       POSTGRES_DB: silicon_hook
       POSTGRES_USER: silicon_hook
@@ -13,12 +13,14 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - hook-postgres:/var/lib/postgresql/data
+      # The volume of PostgreSQL 16 was called hook-postgres. It is left as it is.
+      - hook-postgres-18:/var/lib/postgresql
       - ./deploy/postgres/bootstrap-local.sql:/docker-entrypoint-initdb.d/10-runtime-roles.sql:ro
 
   migrate:
     build: .
-    entrypoint: ["/usr/local/bin/hook-migrate"]
+    # Applies the migrations and the rights of the two logins, then ends.
+    command: ["migrate"]
     environment:
       HOOK_ENVIRONMENT: development
       HOOK_MIGRATOR_DATABASE_URL: postgres://silicon_hook:silicon_hook@postgres:5432/silicon_hook
@@ -28,10 +30,13 @@ services:
 
   api:
     build: .
+    command: ["serve"]
+    read_only: true
+    tmpfs: ["/tmp"]
     environment:
       HOOK_ENVIRONMENT: development
       HOOK_BIND_ADDR: 0.0.0.0:8080
-      HOOK_PUBLIC_BASE_URL: http://localhost:8080
+      SILICON_HOOK_BACKEND_URL: http://localhost:8080
       HOOK_TRUSTED_PROXY_HOPS: "0"
       HOOK_DATABASE_URL: postgres://silicon_hook_api:silicon_hook_api@postgres:5432/silicon_hook
       HOOK_ENCRYPTION_KEYS: 1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
@@ -39,28 +44,25 @@ services:
       HOOK_CURSOR_SIGNING_KEY: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE
       # Silicon Accounts: Hook accepts only access tokens issued to HOOK_APP_ID.
       # Plain http is accepted for loopback hosts only, so against a local
-      # Accounts stack run hook-api on the host instead (see docs/configuration.md).
-      ACCOUNTS_URL: ${ACCOUNTS_URL:-https://accounts.teamofsilicons.com}
+      # Accounts stack run the server on the host instead (see docs/configuration.md).
+      SILICON_ACCOUNTS_BACKEND_URL: ${SILICON_ACCOUNTS_BACKEND_URL:-https://backend.accounts.teamofsilicons.com}
       HOOK_APP_ID: ${HOOK_APP_ID:-hook}
       HOOK_APP_SECRET: ${HOOK_APP_SECRET:?set HOOK_APP_SECRET to Hook's Silicon Accounts app secret}
       HOOK_ACCOUNTS_WEBHOOK_SECRET: ${HOOK_ACCOUNTS_WEBHOOK_SECRET:-}
-      # Delivery through Ting stays off unless HOOK_TING_URL is set.
-      HOOK_TING_URL: ${HOOK_TING_URL:-}
+      # Delivery through Ting stays off unless SILICON_TING_BACKEND_URL is set.
+      SILICON_TING_BACKEND_URL: ${SILICON_TING_BACKEND_URL:-}
       HOOK_TING_APP_ID: ${HOOK_TING_APP_ID:-ting}
     depends_on:
-      runtime-grants:
+      migrate:
         condition: service_completed_successfully
     ports:
       - "8080:8080"
-    healthcheck:
-      test: ["CMD", "curl", "--fail", "http://localhost:8080/healthz"]
-      interval: 10s
-      timeout: 3s
-      retries: 5
 
   worker:
     build: .
-    entrypoint: ["/usr/local/bin/hook-worker"]
+    command: ["worker"]
+    read_only: true
+    tmpfs: ["/tmp"]
     environment:
       HOOK_ENVIRONMENT: development
       HOOK_DATABASE_URL: postgres://silicon_hook_worker:silicon_hook_worker@postgres:5432/silicon_hook
@@ -68,24 +70,8 @@ services:
       HOOK_MAINTENANCE_BATCHES_PER_CYCLE: "32"
       HOOK_MAINTENANCE_INTERVAL_SECONDS: "5"
     depends_on:
-      runtime-grants:
-        condition: service_completed_successfully
-
-  runtime-grants:
-    image: postgres:16-bookworm
-    entrypoint: ["sh", "-ec"]
-    command:
-      - >-
-        exec psql --host=postgres --username=silicon_hook --dbname=silicon_hook
-        --set=api_role=silicon_hook_api --set=worker_role=silicon_hook_worker
-        --file=/opt/silicon-hook/grant-runtime.sql
-    environment:
-      PGPASSWORD: silicon_hook
-    volumes:
-      - ./deploy/postgres/grant-runtime.sql:/opt/silicon-hook/grant-runtime.sql:ro
-    depends_on:
       migrate:
         condition: service_completed_successfully
 
 volumes:
-  hook-postgres:
+  hook-postgres-18:

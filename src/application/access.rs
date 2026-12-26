@@ -10,7 +10,7 @@ use super::{ApplicationError, HookApplication, service::map_store_error};
 use crate::{
     domain::{Access, AccountUuid, Actor, ActorKind, AuthorizationContext, PublicId, SiliconRef},
     infrastructure::{
-        accounts::{AccountsError, Lookup, VerifyFailure},
+        accounts::{AccountsError, LOOKUPS_PER_MINUTE, Lookup, VerifyFailure},
         postgres::{AccountRecord, AccountView, GrantRecord},
     },
 };
@@ -104,6 +104,16 @@ fn older_than(at: Option<OffsetDateTime>, freshness: Duration) -> bool {
 }
 
 impl HookApplication {
+    /// The issuer of the access tokens Hook accepts.
+    ///
+    /// # Errors
+    ///
+    /// Returns an unavailability when it has to be read from Silicon Accounts
+    /// and Accounts does not answer.
+    pub async fn accounts_issuer(&self) -> Result<&str, ApplicationError> {
+        self.accounts.issuer().await.map_err(accounts_unavailable)
+    }
+
     /// Verifies a Silicon Accounts access token issued to Hook and records what
     /// it says about its account.
     ///
@@ -234,10 +244,22 @@ impl HookApplication {
         value: &str,
         by_id: bool,
     ) -> Result<Option<AccountRecord>, ApplicationError> {
+        // When the count cannot be read, nothing is looked up: going over the
+        // limit would block every copy of Hook at Accounts.
+        let permit = self
+            .store
+            .spend_lookup(LOOKUPS_PER_MINUTE)
+            .await
+            .map_err(map_store_error)?
+            .ok_or_else(|| {
+                accounts_unavailable(AccountsError::Unavailable(format!(
+                    "Hook already looked up {LOOKUPS_PER_MINUTE} accounts this minute; retry in a minute"
+                )))
+            })?;
         let lookup = if by_id {
-            self.accounts.lookup_by_id(value).await
+            self.accounts.lookup_by_id(permit, value).await
         } else {
-            self.accounts.lookup(value).await
+            self.accounts.lookup(permit, value).await
         }
         .map_err(accounts_unavailable)?;
         match lookup {

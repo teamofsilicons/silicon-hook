@@ -9,9 +9,11 @@ mod accounts;
 mod accounts_events;
 mod error;
 mod events;
+mod grants;
 mod hooks;
 mod idempotency;
 pub mod identity_links;
+mod lookup_budget;
 mod maintenance;
 mod models;
 mod readiness;
@@ -36,6 +38,7 @@ use crate::config::DatabaseSettings;
 use crate::domain::ActorKind;
 
 pub use error::{Result, StoreError};
+pub use grants::{MigrationOutcome, migrate_and_grant};
 pub use readiness::RuntimeDatabaseRole;
 pub use types::{
     AcceptEvent, AuditAction, AuditContext, BatchHookActivation, CreateHook, CreateHookOutcome,
@@ -140,6 +143,11 @@ pub fn connect_options(
                 "statement_timeout",
                 settings.statement_timeout.as_millis().to_string(),
             ),
+            // When a copy vanishes with its server, PostgreSQL notices after a
+            // minute and frees what that copy had locked.
+            ("tcp_keepalives_idle", "30".to_owned()),
+            ("tcp_keepalives_interval", "10".to_owned()),
+            ("tcp_keepalives_count", "3".to_owned()),
         ])
         .disable_statement_logging())
 }

@@ -121,7 +121,8 @@ class Harness:
         argv = [self.tsx, self.mint_script, *args]
         for attempt in range(3):
             result = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
-                                    env={**os.environ, "ACCOUNTS_URL": self.accounts_api})
+                                    env={**os.environ, "ACCOUNTS_URL": self.accounts_api,
+                                         "SILICON_ACCOUNTS_BACKEND_URL": self.accounts_api})
             if result.returncode == 0:
                 return json.loads(result.stdout)
             limited = "too many" in result.stderr.lower() or "rate" in result.stderr.lower()
@@ -214,8 +215,8 @@ class Harness:
             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
             "HOME": str(home),
             "SILICON_HOME": str(home),
-            "ACCOUNTS_URL": self.accounts_url,
-            "SILICON_HOOK_URL": self.api,
+            "SILICON_ACCOUNTS_BACKEND_URL": self.accounts_api,
+            "SILICON_HOOK_BACKEND_URL": self.api,
             "LANG": "C.UTF-8",
         }
 

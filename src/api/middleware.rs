@@ -13,7 +13,7 @@ use tower_http::cors::{Any, CorsLayer};
 use tracing::{Instrument as _, info_span};
 use uuid::Uuid;
 
-use crate::{error::AppError, request_context};
+use crate::{error::AppError, health::Readiness, request_context};
 
 const REQUEST_ID_HEADER: http::HeaderName = http::HeaderName::from_static("x-request-id");
 const MAX_REQUEST_ID_BYTES: usize = 64;
@@ -76,6 +76,7 @@ pub(super) async fn apply_interface_cors(
 
 pub(super) async fn request_scope(mut request: Request, next: Next) -> Response {
     let contains_management_data = is_management_path(request.uri().path());
+    let is_health_check = is_health_path(request.uri().path());
     let request_id = validated_request_id(&request).unwrap_or_else(|| Uuid::now_v7().to_string());
     if let Ok(header_value) = request_id.parse() {
         request
@@ -105,7 +106,12 @@ pub(super) async fn request_scope(mut request: Request, next: Next) -> Response 
     span.record("status", response.status().as_u16());
     let latency_ms = u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
     span.record("latency_ms", latency_ms);
-    tracing::info!(parent: &span, "request completed");
+    if is_health_check {
+        // Asked every few seconds; a failure has its own line.
+        tracing::debug!(parent: &span, "request completed");
+    } else {
+        tracing::info!(parent: &span, "request completed");
+    }
 
     if let Ok(header_value) = request_id.parse() {
         response
@@ -161,6 +167,28 @@ fn prevent_shared_caching(response: &mut Response) {
         http::header::VARY,
         http::HeaderValue::from_static(MANAGEMENT_VARY),
     );
+}
+
+/// Tells clients with a kept connection to open a new one, which then reaches
+/// another copy. HTTP/2 has its own way, which the server uses when it stops
+/// listening.
+pub(super) async fn close_connections_while_stopping(
+    State(readiness): State<Readiness>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let kept_open = request.version() <= http::Version::HTTP_11;
+    let mut response = next.run(request).await;
+    if kept_open && readiness.is_stopping() {
+        response
+            .headers_mut()
+            .insert(header::CONNECTION, http::HeaderValue::from_static("close"));
+    }
+    response
+}
+
+pub(super) fn is_health_path(path: &str) -> bool {
+    matches!(path, "/healthz" | "/readyz")
 }
 
 pub(super) async fn enforce_timeout(

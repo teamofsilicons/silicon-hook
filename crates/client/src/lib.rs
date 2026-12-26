@@ -34,6 +34,7 @@
 mod access;
 mod client;
 pub mod delivery;
+pub mod endpoints;
 mod error;
 mod hooks;
 pub mod models;

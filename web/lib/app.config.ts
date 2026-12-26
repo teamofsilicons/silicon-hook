@@ -1,5 +1,6 @@
 import { BookOpen, History, House, KeyRound, Radio, Send, Settings2, ShieldAlert, ShieldCheck, TerminalSquare, Webhook } from "lucide-react";
 import type { AppConfig } from "./app-config.types";
+import { PAGES } from "./endpoints";
 export const appConfig: AppConfig = {
   appId: "hook", name: "Hook", brandPrefix: "Silicon",
   tagline: "Every webhook, understood.",
@@ -15,7 +16,7 @@ export const appConfig: AppConfig = {
     { href: "/access", label: "Access", icon: KeyRound },
     { href: "/settings", label: "Settings", icon: Settings2 },
   ],
-  links: { docs: "https://docs.hook.teamofsilicons.com", store: "https://apps.teamofsilicons.com/apps/hook", source: "https://github.com/teamofsilicons/silicon-hook" },
+  links: { docs: PAGES.docs, store: PAGES.store, source: "https://github.com/teamofsilicons/silicon-hook" },
   signIn: { scopes: [] },
   api: { forwardHeaders: [], exposeHeaders: ["x-hook-api-version"], telemetryOptOut: "x-hook-telemetry" },
   landing: {

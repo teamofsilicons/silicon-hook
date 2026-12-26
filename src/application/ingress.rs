@@ -58,16 +58,15 @@ impl HookApplication {
                 return Err(ApplicationError::NotFound);
             }
         };
-        match self
-            .store
-            .check_ip_block(hook.id(), command.remote_ip, now)
-            .await
-            .map_err(map_store_error)?
+        let from_trusted_proxy = command.from_trusted_proxy;
+        if !from_trusted_proxy
+            && let BlockCheck::BlockedUntil(until) = self
+                .store
+                .check_ip_block(hook.id(), command.remote_ip, now)
+                .await
+                .map_err(map_store_error)?
         {
-            BlockCheck::Allowed => {}
-            BlockCheck::BlockedUntil(until) => {
-                return Err(ApplicationError::IpBlocked { until });
-            }
+            return Err(ApplicationError::IpBlocked { until });
         }
 
         // `hook.url` in signature expressions is the URL the provider called.
@@ -91,7 +90,7 @@ impl HookApplication {
         }
         match self.verify(&hook, &hook_url, &request) {
             Ok(()) => self.accept(hook, request).await,
-            Err(reason) => self.block(hook, request, reason).await,
+            Err(reason) => self.block(hook, request, reason, from_trusted_proxy).await,
         }
     }
 
@@ -150,12 +149,18 @@ impl HookApplication {
         hook: Hook,
         request: CapturedRequest,
         reason: BlockReason,
+        from_trusted_proxy: bool,
     ) -> Result<ReceiveOutcome, ApplicationError> {
-        let strike = self
-            .store
-            .record_unverified_request(hook.id(), request.remote_ip(), request.received_at())
-            .await
-            .map_err(map_store_error)?;
+        let strike = if from_trusted_proxy {
+            None
+        } else {
+            let strike = self
+                .store
+                .record_unverified_request(hook.id(), request.remote_ip(), request.received_at())
+                .await
+                .map_err(map_store_error)?;
+            Some(strike)
+        };
         tracing::info!(
             hook_id = %hook.id(),
             reason = reason.code(),

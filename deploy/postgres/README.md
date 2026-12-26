@@ -1,9 +1,20 @@
 # PostgreSQL runtime privileges
 
-`hook-migrate` owns schema changes. The API and worker must use distinct
-non-owner login roles. Create those logins through the platform secret manager,
-run the migration, and then apply the reviewed grant manifest as the schema
-owner:
+Last updated: 2026-12-26
+
+The migrator login owns schema changes. The API and worker must use distinct
+non-owner login roles. Create those logins through the platform secret manager.
+A plain login that owns the database is enough for the migrator; none of the
+three may be a superuser or have `BYPASSRLS`.
+
+`hook-server migrate` runs the migrations and then this manifest, so nothing else
+is needed. It takes the names of the two logins from `HOOK_API_DATABASE_ROLE` and
+`HOOK_WORKER_DATABASE_ROLE` (default `silicon_hook_api` and `silicon_hook_worker`).
+The program contains the file `grant-runtime.sql` and runs the plain SQL between
+its two `hook-server` lines, so the grants are written down only once.
+
+The older `hook-migrate` runs only the migrations. Apply the manifest afterwards
+as the schema owner:
 
 ```bash
 psql "$HOOK_MIGRATOR_DATABASE_URL" \
@@ -12,9 +23,9 @@ psql "$HOOK_MIGRATOR_DATABASE_URL" \
   --file=deploy/postgres/grant-runtime.sql
 ```
 
-The script fails when either role is absent or the role names are equal. It
-first removes existing table privileges, then grants only the current process
-requirements:
+Both ways fail when either role is absent or the role names are equal. In one
+transaction they first remove existing table privileges and then grant only the
+current process requirements, so running processes never notice:
 
 | Object | API | Worker |
 |---|---|---|
@@ -31,6 +42,8 @@ requirements:
 | grants, allow-lists | `SELECT, INSERT, UPDATE, DELETE` | none |
 | Accounts webhook dedupe | `SELECT, INSERT` | `SELECT, DELETE` after 30 days |
 | observer subscriptions | `SELECT, INSERT, DELETE` | none |
+| shared count of Accounts lookups | `SELECT, UPDATE` | none |
+| ledger of the 128-bit uuids | `SELECT` | none |
 | Ting outbox | `SELECT, INSERT`, progress columns only | none |
 | telemetry events (unused) | `INSERT` | `SELECT, DELETE`, `UPDATE (exported_at)` |
 
@@ -44,7 +57,10 @@ only so a 1.0.0 build still passes readiness after a rollback.
 
 Reapply this manifest after every migration. New tables receive no runtime
 access by default, forcing each migration review to update this matrix
-deliberately. Docker Compose executes the same manifest with development-only
+deliberately. An older `hook-server migrate` leaves the grants of a newer database
+alone. Docker Compose uses the same manifest with development-only
 roles and passwords; those values are not suitable for any shared environment.
 `/readyz` and worker startup separately probe this matrix, so a missing grant
-fails before the process advertises readiness or starts consuming work.
+fails before the process advertises readiness or starts consuming work. In
+production `hook-server` also refuses a login that is a superuser, has
+`BYPASSRLS` or owns the tables.

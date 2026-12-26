@@ -92,10 +92,10 @@ def install(archive, expected):
               'HOOK_LOG_FILTER': 'silicon_hook=info'}
     migration = {**common, 'HOOK_MIGRATOR_DATABASE_URL': url('hook_accounts_migrator')}
     api = {**common, 'HOOK_DATABASE_URL': url('hook_accounts_api'),
-           'HOOK_BIND_ADDR': '127.0.0.1:8081', 'HOOK_PUBLIC_BASE_URL': 'https://api.hook.teamofsilicons.com',
+           'HOOK_BIND_ADDR': '127.0.0.1:8081', 'SILICON_HOOK_BACKEND_URL': 'https://backend.hook.teamofsilicons.com',
            'HOOK_TRUSTED_PROXY_HOPS': '1', 'HOOK_ENCRYPTION_KEYS': '1:' + secret['data_key'],
            'HOOK_ENCRYPTION_CURRENT_VERSION': '1', 'HOOK_CURSOR_SIGNING_KEY': secret['cursor_key'],
-           'ACCOUNTS_URL': 'https://accounts.teamofsilicons.com', 'HOOK_APP_SECRET': secret['app_secret'],
+           'HOOK_APP_SECRET': secret['app_secret'],
            'HOOK_ACCOUNTS_WEBHOOK_SECRET': secret['webhook_secret']}
     worker = {**common, 'HOOK_DATABASE_URL': url('hook_accounts_worker')}
     config = ROOT / 'config'

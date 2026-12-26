@@ -1,5 +1,7 @@
 //! Axum route table and cross-cutting request policy.
 
+use std::sync::Arc;
+
 use axum::{
     Router,
     extract::DefaultBodyLimit,
@@ -7,12 +9,15 @@ use axum::{
     routing::{any, get, post, put},
 };
 use http::header;
-use tower::limit::ConcurrencyLimitLayer;
 use tower_http::{
     catch_panic::CatchPanicLayer, sensitive_headers::SetSensitiveRequestHeadersLayer,
 };
 
-use super::{accounts, handlers, middleware, state::ApiState};
+use super::{
+    accounts, handlers, middleware,
+    places::{self, Places},
+    state::ApiState,
+};
 use crate::{config::ServerSettings, error::AppError};
 
 const WEBHOOK_BODY_LIMIT: usize = 1024 * 1024;
@@ -64,6 +69,11 @@ pub(super) fn router(state: ApiState, settings: &ServerSettings) -> Router {
         .route("/api/v1/{*rest}", any(retired_api_version))
         .route("/api/v2/{*rest}", any(retired_api_version));
 
+    let readiness = state.readiness.clone();
+    let largest_body = WEBHOOK_BODY_LIMIT
+        .max(settings.max_ingress_body_bytes)
+        .max(settings.max_management_body_bytes);
+    let places = Arc::new(Places::new(settings.concurrency_limit, largest_body));
     system
         .merge(versioned_router("/api/v3", settings))
         .merge(webhook)
@@ -81,12 +91,19 @@ pub(super) fn router(state: ApiState, settings: &ServerSettings) -> Router {
             header::AUTHORIZATION,
             header::COOKIE,
         ]))
-        .layer(ConcurrencyLimitLayer::new(settings.concurrency_limit))
+        .layer(axum_middleware::from_fn_with_state(
+            places,
+            places::take_a_place,
+        ))
         .layer(axum_middleware::from_fn_with_state(
             settings.request_timeout,
             middleware::enforce_timeout,
         ))
         .layer(CatchPanicLayer::custom(middleware::handle_panic))
+        .layer(axum_middleware::from_fn_with_state(
+            readiness,
+            middleware::close_connections_while_stopping,
+        ))
         .layer(axum_middleware::from_fn(middleware::request_scope))
         .layer(axum_middleware::from_fn_with_state(
             middleware::interface_cors(),
@@ -99,7 +116,10 @@ async fn retired_api_version() -> AppError {
     AppError::refused(
         http::StatusCode::GONE,
         "api_version_sunset",
-        "Hook API v1 and v2 are retired. Use /api/v3 with a Silicon Accounts access token issued to Hook (Authorization: Bearer). See https://docs.hook.teamofsilicons.com/api/.",
+        format!(
+            "Hook API v1 and v2 are retired. Use /api/v3 with a Silicon Accounts access token issued to Hook (Authorization: Bearer). See {}.",
+            crate::endpoints::API_GUIDE
+        ),
     )
 }
 
@@ -225,12 +245,13 @@ mod tests {
     use crate::{
         api::state::ApiState,
         application::{HookApplication, SystemClock},
-        config::{AccountsSettings, ServerSettings},
+        config::{AccountsSettings, ServerSettings, TrustedProxies},
         domain::EncryptionKeyId,
+        health::{LoginRule, Readiness},
         infrastructure::{
             accounts::AccountsGateway,
             crypto::{CursorCodec, SecretCipher, SecretKey, SecretKeyring},
-            postgres::PostgresStore,
+            postgres::{PostgresStore, RuntimeDatabaseRole},
         },
         test_accounts::{self, StubAccounts},
         test_postgres::TestDatabase,
@@ -239,6 +260,7 @@ mod tests {
     struct TestApi {
         router: axum::Router,
         accounts: StubAccounts,
+        readiness: Readiness,
         _database: TestDatabase,
     }
 
@@ -250,8 +272,8 @@ mod tests {
         crate::infrastructure::postgres::migrate(&pool).await?;
         let accounts = StubAccounts::start().await;
         let gateway = AccountsGateway::new(&AccountsSettings {
-            public_url: Url::parse(&accounts.url)?,
-            api_url: Url::parse(&accounts.url)?,
+            backend_url: Url::parse(&accounts.url)?,
+            issuer: Some(test_accounts::ISSUER.to_owned()),
             app_id: test_accounts::APP_ID.to_owned(),
             app_secret: SecretString::from(test_accounts::APP_SECRET),
             webhook_secrets: vec![SecretString::from(test_accounts::WEBHOOK_SECRET)],
@@ -264,8 +286,10 @@ mod tests {
             [(key_id, SecretKey::from_bytes([7_u8; 32]))],
         )?);
         let public_base_url = Url::parse("https://hook.example.test")?;
+        let store = PostgresStore::new(pool);
+        let readiness = Readiness::new(store.clone(), RuntimeDatabaseRole::Api, LoginRule::Warn);
         let application = HookApplication::new(
-            PostgresStore::new(pool),
+            store,
             Arc::new(cipher),
             Arc::new(CursorCodec::new(SecretKey::from_bytes([8_u8; 32]))),
             Arc::new(SystemClock),
@@ -279,17 +303,19 @@ mod tests {
             max_ingress_body_bytes: 16,
             max_management_body_bytes: 1024,
             concurrency_limit: 8,
-            trusted_proxy_hops: 0,
+            trusted_proxies: TrustedProxies::Counted(0),
         };
         Ok(Some(TestApi {
             router: router(
                 ApiState {
                     application,
-                    trusted_proxy_hops: 0,
+                    trusted_proxies: TrustedProxies::Counted(0),
+                    readiness: readiness.clone(),
                 },
                 &settings,
             ),
             accounts,
+            readiness,
             _database: database,
         }))
     }
@@ -383,7 +409,9 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert!(headers["cache-control"].to_str()?.contains("no-store"));
         assert_eq!(body["app_id"], "hook");
-        assert_eq!(body["accounts_url"], api.accounts.url.as_str());
+        assert_eq!(body["accounts_url"], test_accounts::ISSUER);
+        assert_eq!(body["accounts_backend_url"], api.accounts.url.as_str());
+        assert_eq!(body["token"]["issuer"], test_accounts::ISSUER);
         assert_eq!(body["delivery"], "disabled");
         assert!(!body.to_string().contains("secret"));
 
@@ -408,7 +436,7 @@ mod tests {
             return Ok(());
         };
         let now = test_accounts::now();
-        let base = json!({"iss": api.accounts.url, "sub": "8HV", "aud": "hook", "exp": now + 600,
+        let base = json!({"iss": test_accounts::ISSUER, "sub": "8HV", "aud": "hook", "exp": now + 600,
             "iat": now, "kind": "silicon", "id": "si:cos", "mid": "hook:8HV", "fid": "f-8HV"});
         let with = |field: &str, value: Value| {
             let mut claims = base.clone();
@@ -469,7 +497,7 @@ mod tests {
         let token = test_accounts::sign_with(
             &rotated,
             "rotated",
-            &json!({"iss": api.accounts.url, "sub": "8HV", "aud": "hook", "exp": now + 600,
+            &json!({"iss": test_accounts::ISSUER, "sub": "8HV", "aud": "hook", "exp": now + 600,
                 "iat": now, "kind": "silicon", "id": "si:cos", "mid": "hook:8HV", "fid": "f-8HV"}),
         );
         // The cached set predates the key; the first unknown kid refetches.
@@ -491,6 +519,24 @@ mod tests {
         let (status, _, body) = call(&api, get("/readyz", None)?).await?;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["delivery"]["ting"], "disabled");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_stopping_copy_says_so_and_still_answers() -> Result<(), Box<dyn std::error::Error>> {
+        let Some(api) = test_api().await? else {
+            return Ok(());
+        };
+        let (_, headers, _) = call(&api, get("/api/version", None)?).await?;
+        assert!(!headers.contains_key("connection"));
+        api.readiness.stop();
+        let (status, _, body) = call(&api, get("/readyz", None)?).await?;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+        let (status, _, _) = call(&api, get("/healthz", None)?).await?;
+        assert_eq!(status, StatusCode::OK);
+        let (status, headers, _) = call(&api, get("/api/version", None)?).await?;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers["connection"], "close");
         Ok(())
     }
 
@@ -529,13 +575,12 @@ mod tests {
         let (_, _, contracts) = call(&api, get("/api/contracts", None)?).await?;
         let statuses = contracts["contracts"]
             .as_array()
-            .map(|items| {
+            .map_or_else(Vec::new, |items| {
                 items
                     .iter()
                     .map(|item| (item["api_version"].clone(), item["status"].clone()))
                     .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+            });
         assert_eq!(
             statuses,
             vec![

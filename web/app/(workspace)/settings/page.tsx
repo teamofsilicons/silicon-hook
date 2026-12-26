@@ -4,5 +4,5 @@ import { accountsOrigin } from "@/lib/server/site";
 
 export default async function Page() {
   const { account } = await requireSession();
-  return <SettingsPage account={account} accountsUrl={accountsOrigin()} />;
+  return <SettingsPage account={account} accountsUrl={await accountsOrigin()} />;
 }

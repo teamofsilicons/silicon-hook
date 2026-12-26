@@ -86,7 +86,7 @@ async fn link(api: &TestApi, mapping: &str, dry_run: bool) -> Result<(bool, Valu
         .current_dir(&directory)
         .env("HOOK_ENVIRONMENT", "development")
         .env("HOOK_LOG_FILTER", "error")
-        .env("ACCOUNTS_API_URL", &api.accounts.url)
+        .env("SILICON_ACCOUNTS_BACKEND_URL", &api.accounts.url)
         .env("HOOK_APP_SECRET", support::accounts::APP_SECRET)
         .env("HOOK_MIGRATOR_DATABASE_URL", api.database_url())
         .args(["link-identities", "--file"])

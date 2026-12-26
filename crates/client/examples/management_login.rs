@@ -5,8 +5,8 @@
 //! cargo run -p silicon-hook-client --example management_login
 //! ```
 //!
-//! Optional: `ACCOUNTS_URL`, `HOOK_URL`, `HOOK_SILICON` (another Silicon you look
-//! after or were granted). The example signs out at the end; a long-lived host
+//! Optional: `SILICON_ACCOUNTS_BACKEND_URL`, `SILICON_HOOK_BACKEND_URL`, and
+//! `HOOK_SILICON` (another Silicon you look after or were granted). The example signs out at the end; a long-lived host
 //! keeps both tokens and refreshes one at a time instead.
 
 use silicon_hook_client::{Client, signin::SignIn};
@@ -14,7 +14,7 @@ use silicon_hook_client::{Client, signin::SignIn};
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sign_in = SignIn::new(
-        &std::env::var("ACCOUNTS_URL")
+        &std::env::var("SILICON_ACCOUNTS_BACKEND_URL")
             .unwrap_or_else(|_| silicon_hook_client::signin::DEFAULT_ACCOUNTS_URL.into()),
     )?;
     let slt = zeroize::Zeroizing::new(std::env::var("HOOK_SLT")?);
@@ -25,7 +25,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or("the token response names no account")?;
     let target = std::env::var("HOOK_SILICON").unwrap_or_else(|_| me.uuid.clone());
     let client = Client::new(
-        &std::env::var("HOOK_URL").unwrap_or_else(|_| silicon_hook_client::DEFAULT_URL.into()),
+        &std::env::var("SILICON_HOOK_BACKEND_URL")
+            .unwrap_or_else(|_| silicon_hook_client::DEFAULT_URL.into()),
     )?
     .with_token(tokens.access_token.expose());
     let result = client.list_hooks(&target, false).await;

@@ -4,11 +4,11 @@ Add `hook` to your interface’s app IDs. Hook gives a Silicon signed webhook UR
 
 | Connection | Production address |
 | --- | --- |
-| API origin and version negotiation | `https://api.hook.teamofsilicons.com/api/version` |
-| Management, history and delivery | `https://api.hook.teamofsilicons.com/api/v3` |
+| API origin and version negotiation | `https://backend.hook.teamofsilicons.com/api/version` |
+| Management, history and delivery | `https://backend.hook.teamofsilicons.com/api/v3` |
 | Provider ingress | The `endpoint_url` returned by Hook |
 | This guide as plain text | [Download Markdown](https://docs.hook.teamofsilicons.com/interfaces.md) |
-| Full request and response schemas | [Live OpenAPI 3.1](https://api.hook.teamofsilicons.com/api/openapi.yaml) · [Documentation copy](https://docs.hook.teamofsilicons.com/openapi.yaml) |
+| Full request and response schemas | [Live OpenAPI 3.1](https://backend.hook.teamofsilicons.com/api/openapi.yaml) · [Documentation copy](https://docs.hook.teamofsilicons.com/openapi.yaml) |
 | Signature expressions, status codes and wire examples | [HTTP reference](https://docs.hook.teamofsilicons.com/api/) |
 
 ## Sign in and open a Silicon
@@ -16,13 +16,13 @@ Add `hook` to your interface’s app IDs. Hook gives a Silicon signed webhook UR
 In Silicon Developer, register your exact callback URL and browser origin. For a standalone browser or native frontend, enable public clients and use S256 PKCE. A confidential interface performs its token exchanges on its backend and includes `client_secret` there. [Configure interface sign-in](https://developers.teamofsilicons.com/docs/interfaces#interface-sign-in)
 
 1. Send the user to `https://accounts.teamofsilicons.com/interface-authorize` with `interface_id`, `redirect_uri`, a random `state`, `code_challenge` and `code_challenge_method=S256`. Keep the original PKCE verifier for the callback.
-2. At your registered callback, check the returned state. POST JSON to `https://accounts.teamofsilicons.com/v1/interface-auth/token` with `grant_type: "authorization_code"`, `interface_id`, `redirect_uri`, `code` and `code_verifier`. Send a fresh `Idempotency-Key` and reuse it if the same exchange needs a retry.
+2. At your registered callback, check the returned state. POST JSON to `https://backend.accounts.teamofsilicons.com/v1/interface-auth/token` with `grant_type: "authorization_code"`, `interface_id`, `redirect_uri`, `code` and `code_verifier`. Send a fresh `Idempotency-Key` and reuse it if the same exchange needs a retry.
 3. Read `apps["hook"].access_token` from the response and send that token as the bearer on Hook requests. If the user declined Hook or its grant is absent, offer to authorize Hook. Keep the interface refresh token with the client that performed the exchange.
 
 The following JavaScript runs in a browser or on a server. Supply the current app access token on each call so an open interface can pick up a refresh. A browser uses an explicit bearer and `credentials: "omit"`. The API accepts cross-origin preflights for GET, HEAD, POST, PATCH, PUT and DELETE.
 
 ```js
-const origin = "https://api.hook.teamofsilicons.com";
+const origin = "https://backend.hook.teamofsilicons.com";
 const handshake = await fetch(origin + "/api/version", {
   credentials: "omit",
   headers: { "Silicon-Hook-Supported-API-Versions": "v3" }

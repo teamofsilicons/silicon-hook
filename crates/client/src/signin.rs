@@ -38,8 +38,8 @@ mod flows;
 use error::Step;
 pub use error::{SLT_COMMAND, SignInError, SignInErrorKind, SltRefusal};
 
-/// Production Silicon Accounts.
-pub const DEFAULT_ACCOUNTS_URL: &str = "https://accounts.teamofsilicons.com";
+/// The production Silicon Accounts backend.
+pub const DEFAULT_ACCOUNTS_URL: &str = crate::endpoints::ACCOUNTS_BACKEND;
 /// Hook's app id at Silicon Accounts.
 pub const APP_ID: &str = "hook";
 const SLT_GRANT_TYPE: &str = "urn:silicon:params:oauth:grant-type:slt";
@@ -181,8 +181,8 @@ pub struct SignIn {
 }
 
 impl SignIn {
-    /// Uses the Silicon Accounts at `accounts_url`: HTTPS, or plain HTTP on this
-    /// machine only.
+    /// Uses the Silicon Accounts whose backend is at `accounts_url`: HTTPS, or
+    /// plain HTTP on this machine only.
     ///
     /// # Errors
     /// [`Error::Invalid`] for any other URL.
@@ -245,7 +245,7 @@ impl SignIn {
         &self.app_id
     }
 
-    /// The Silicon Accounts URL.
+    /// The Silicon Accounts backend these calls go to.
     #[must_use]
     pub fn accounts_url(&self) -> &Url {
         &self.url

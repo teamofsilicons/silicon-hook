@@ -78,17 +78,17 @@ mod tests {
 
     use super::findings;
 
-    const URL: &str = "https://api.hook.teamofsilicons.com/webhook";
+    const URL: &str = "https://backend.hook.teamofsilicons.com/webhook";
 
     #[test]
     fn every_update_to_this_hook_needs_no_warning() {
         let settings = json!({"url": URL, "secret_set": true, "events": null, "status": "active"});
-        assert!(findings(&settings, URL).is_empty());
+        assert_eq!(findings(&settings, URL).len(), 0);
         let trailing = json!({"url": format!("{URL}/"), "secret_set": true, "events": null});
-        assert!(findings(&trailing, URL).is_empty());
+        assert_eq!(findings(&trailing, URL).len(), 0);
         let all = json!({"url": URL, "secret_set": true, "status": "active",
             "events": ["id_change", "custodian_change", "access_removed", "account_deleted", "pfp_change"]});
-        assert!(findings(&all, URL).is_empty());
+        assert_eq!(findings(&all, URL).len(), 0);
     }
 
     #[test]

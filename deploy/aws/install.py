@@ -33,9 +33,9 @@ else:
     creds = {k: secrets.token_hex(32) for k in ['postgres', 'api', 'worker']}
     creds.update({k: base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('=') for k in ['encryption', 'cursor']})
     credentials.write_text(json.dumps(creds))
-ACCOUNTS_KEYS = {'ACCOUNTS_URL', 'ACCOUNTS_API_URL', 'HOOK_APP_ID', 'HOOK_APP_SECRET', 'HOOK_ACCOUNTS_WEBHOOK_SECRET',
-                 'HOOK_ACCOUNTS_WEBHOOK_PREVIOUS_SECRET', 'HOOK_ACCOUNTS_TIMEOUT_SECONDS', 'HOOK_TING_URL',
-                 'HOOK_TING_APP_ID'}
+ACCOUNTS_KEYS = {'SILICON_ACCOUNTS_BACKEND_URL', 'SILICON_TING_BACKEND_URL', 'HOOK_APP_ID', 'HOOK_APP_SECRET',
+                 'HOOK_ACCOUNTS_WEBHOOK_SECRET', 'HOOK_ACCOUNTS_WEBHOOK_PREVIOUS_SECRET',
+                 'HOOK_ACCOUNTS_TIMEOUT_SECONDS', 'HOOK_TING_APP_ID'}
 accounts = json.loads((root / 'accounts.json').read_text())
 if set(accounts) - ACCOUNTS_KEYS:
     raise RuntimeError('accounts.json may hold only Silicon Accounts settings: ' + ', '.join(sorted(ACCOUNTS_KEYS)))
@@ -93,14 +93,15 @@ def db(role, database):
     return f'postgres://{username}:{creds[role]}@127.0.0.1:5432/{database}?sslmode=verify-full&sslrootcert=/run/hook-db/ca.crt'
 
 common = {
-    'HOOK_ENVIRONMENT': 'production', 'HOOK_PUBLIC_BASE_URL': 'https://backend.hook.teamofsilicons.com',
+    'HOOK_ENVIRONMENT': 'production', 'SILICON_HOOK_BACKEND_URL': 'https://backend.hook.teamofsilicons.com',
     'HOOK_BIND_ADDR': '127.0.0.1:8080', 'HOOK_TRUSTED_PROXY_HOPS': '1',
     'HOOK_DATABASE_MAX_CONNECTIONS': '6', 'HOOK_DATABASE_MIN_CONNECTIONS': '1',
     'HOOK_ENCRYPTION_KEYS': '1:' + creds['encryption'], 'HOOK_ENCRYPTION_CURRENT_VERSION': '1',
     'HOOK_CURSOR_SIGNING_KEY': creds['cursor'],
 }
 # Only hook-api talks to Silicon Accounts; the worker and the migrator never get its secrets.
-api_accounts = {'ACCOUNTS_URL': 'https://accounts.teamofsilicons.com', 'HOOK_APP_ID': 'hook', **accounts}
+# Without an address in accounts.json it calls the hosted ones (src/endpoints.rs).
+api_accounts = {'HOOK_APP_ID': 'hook', **accounts}
 for role in ['api', 'worker']:
     extra = api_accounts if role == 'api' else {}
     envfile(role + '.env', {**common, **extra, 'HOOK_DATABASE_URL': db(role, 'hook_prod')})

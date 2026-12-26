@@ -34,9 +34,9 @@ need a running Hook.
 
 ## Settings and addresses
 
-The package reads no settings. `Client::production()` uses `DEFAULT_URL` (in `lib.rs`) and
-`SignIn::production()` uses `DEFAULT_ACCOUNTS_URL` (in `signin.rs`). `Client::new(url)` and
-`SignIn::new(url)` take any other address: `https`, or `http` on this machine.
+The package reads no settings. `src/endpoints.rs` holds every address: `Client::production()`
+and `SignIn::production()` use the hosted backends. `Client::new(url)` and `SignIn::new(url)`
+take any other address: `https`, or `http` on this machine.
 
 ## Where data is kept
 

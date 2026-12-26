@@ -372,19 +372,18 @@ def service_env(config, secrets, ting):
         "HOOK_LOG_FILTER": "silicon_hook=info,tower_http=warn",
         "HOOK_DATABASE_URL": config.database_url(config.api_role, config.database),
         "HOOK_BIND_ADDR": f"127.0.0.1:{config.api_port}",
-        "HOOK_PUBLIC_BASE_URL": config.api_url,
+        "SILICON_HOOK_BACKEND_URL": config.api_url,
         "HOOK_SHUTDOWN_TIMEOUT_SECONDS": "5",
         "HOOK_ENCRYPTION_KEYS": f"1:{secrets['ENCRYPTION_KEY']}",
         "HOOK_ENCRYPTION_CURRENT_VERSION": "1",
         "HOOK_CURSOR_SIGNING_KEY": secrets["CURSOR_SIGNING_KEY"],
-        "ACCOUNTS_URL": config.accounts_url,
-        "ACCOUNTS_API_URL": config.accounts_api_url,
+        "SILICON_ACCOUNTS_BACKEND_URL": config.accounts_api_url,
         "HOOK_APP_ID": config.app_id,
         "HOOK_APP_SECRET": config.app_secret(config.app_id),
         "HOOK_ACCOUNTS_WEBHOOK_SECRET": secrets["WEBHOOK_SECRET"],
         # Set (even empty) so a stray .env, which the binaries load, cannot add them.
         "HOOK_ACCOUNTS_WEBHOOK_PREVIOUS_SECRET": "",
-        "HOOK_TING_URL": f"http://127.0.0.1:{config.ting_port}/" if ting else "",
+        "SILICON_TING_BACKEND_URL": f"http://127.0.0.1:{config.ting_port}/" if ting else "",
         "HOOK_TING_APP_ID": config.ting_receiver if ting else "",
     })
     return process_env
@@ -439,7 +438,7 @@ def start(config, ting=False, refuse_first_proof=False):
     if ting:
         stub_env = clean_env(config)
         stub_env.update({
-            "ACCOUNTS_API_URL": config.accounts_api_url,
+            "SILICON_ACCOUNTS_BACKEND_URL": config.accounts_api_url,
             "TING_STUB_APP_ID": config.ting_receiver,
             "TING_STUB_APP_SECRET": config.app_secret(config.ting_receiver),
             "TING_STUB_ISSUER": config.app_id,

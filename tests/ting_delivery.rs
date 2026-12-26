@@ -1,17 +1,31 @@
-//! Delivery through Ting in the Silicon Accounts era: with `HOOK_TING_URL`
+//! Delivery through Ting in the Silicon Accounts era: with `SILICON_TING_BACKEND_URL`
 //! set, every accepted event is queued for its Silicon (and observing
 //! Carbons) and sent with a Silicon Accounts proof; without it nothing is
 //! queued and the API says delivery is off.
 
 mod support;
 
-use std::sync::{Arc, Mutex};
+use std::{
+    collections::HashSet,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use anyhow::{Context as _, Result};
 use axum::{Json, Router, extract::State, http::HeaderMap, routing::post};
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
-use silicon_hook::delivery::publisher::Publisher;
+use silicon_hook::{
+    delivery::{
+        adapter::{TING_APP_ID, TingAdapter},
+        publisher::{self, Publisher},
+    },
+    health::{LoginRule, Readiness},
+    infrastructure::{postgres::RuntimeDatabaseRole, ting::TingClient},
+};
 use support::api::{TestApi, event};
 
 type Calls = Arc<Mutex<Vec<(String, String, Value)>>>;
@@ -20,13 +34,27 @@ type Calls = Arc<Mutex<Vec<(String, String, Value)>>>;
 struct StubTing {
     url: String,
     calls: Calls,
+    /// While true, a send is taken and recorded but never answered.
+    mute: Arc<AtomicBool>,
 }
 
 impl StubTing {
     async fn start() -> Result<Self> {
         let calls = Calls::default();
+        let mute = Arc::new(AtomicBool::new(false));
+        let muted = Arc::clone(&mute);
+        let take = move |state: State<Calls>, headers: HeaderMap, body: Json<Value>| {
+            let muted = Arc::clone(&muted);
+            async move {
+                let answer = send(&state, &headers, &body);
+                if muted.load(Ordering::SeqCst) {
+                    std::future::pending::<()>().await;
+                }
+                answer
+            }
+        };
         let app = Router::new()
-            .route("/v1/tings", post(send))
+            .route("/v1/tings", post(take))
             .route("/v1/subscriptions", post(subscribe))
             .route("/v1/sent/query", post(query))
             .with_state(calls.clone());
@@ -35,20 +63,20 @@ impl StubTing {
         tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
-        Ok(Self { url, calls })
+        Ok(Self { url, calls, mute })
     }
 
     fn calls(&self, path: &str) -> Vec<(String, Value)> {
-        self.calls
-            .lock()
-            .map(|calls| {
+        self.calls.lock().map_or_else(
+            |_| Vec::new(),
+            |calls| {
                 calls
                     .iter()
                     .filter(|(called, _, _)| called == path)
                     .map(|(_, authorization, body)| (authorization.clone(), body.clone()))
                     .collect()
-            })
-            .unwrap_or_default()
+            },
+        )
     }
 }
 
@@ -65,12 +93,12 @@ fn record(calls: &Calls, path: &str, headers: &HeaderMap, body: &Value) -> usize
     })
 }
 
-async fn send(
-    State(calls): State<Calls>,
-    headers: HeaderMap,
-    Json(body): Json<Value>,
+fn send(
+    State(calls): &State<Calls>,
+    headers: &HeaderMap,
+    Json(body): &Json<Value>,
 ) -> (StatusCode, Json<Value>) {
-    let serial = record(&calls, "send", &headers, &body);
+    let serial = record(calls, "send", headers, body);
     let mut accepted = json!({"id": format!("msg_{serial}"), "key": body["key"], "status": "accepted",
         "silent": false, "created_at": "2026-10-10T00:00:00Z"});
     if body["delivery"] == "required" {
@@ -325,7 +353,7 @@ async fn a_refused_proof_pauses_proof_requests_while_sends_stay_queued() -> Resu
         1,
         "one request, then a pause"
     );
-    assert!(ting.calls("send").is_empty());
+    assert_eq!(ting.calls("send").len(), 0);
     assert_eq!(
         queued(&api).await?.len(),
         5,
@@ -345,6 +373,156 @@ async fn a_refused_proof_pauses_proof_requests_while_sends_stay_queued() -> Resu
     Ok(())
 }
 
+/// A publisher as another copy of Hook has it, with its own proof for Ting.
+fn another_copy(api: &TestApi, ting: &StubTing) -> Result<Publisher> {
+    let client = TingClient::new(&ting.url, Duration::from_secs(5))
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    let accounts = api.application.accounts().clone();
+    Ok(Publisher::new(
+        api.application.store().clone(),
+        TingAdapter::new(client, accounts, TING_APP_ID),
+    ))
+}
+
+async fn deliver_many(api: &TestApi, cos: &str, count: usize) -> Result<()> {
+    let endpoint = open_hook(api, cos).await?;
+    for n in 0..count {
+        let body = format!("{{\"n\":{n}}}");
+        assert_eq!(
+            api.deliver(&endpoint, &[], body.as_bytes()).await?.0,
+            StatusCode::OK
+        );
+    }
+    Ok(())
+}
+
+fn keys(sends: &[(String, Value)]) -> HashSet<String> {
+    sends
+        .iter()
+        .filter_map(|(_, body)| body["key"].as_str().map(str::to_owned))
+        .collect()
+}
+
+#[tokio::test]
+async fn two_copies_send_every_event_exactly_once_with_their_own_proofs() -> Result<()> {
+    let ting = StubTing::start().await?;
+    let Some(api) = TestApi::start_with_ting(Some(&ting.url)).await? else {
+        return Ok(());
+    };
+    let (cos, _, _) = setup(&api);
+    deliver_many(&api, &cos, 24).await?;
+    let work = |publisher: Publisher| async move {
+        let mut sent = 0;
+        while publisher.publish_one().await? {
+            sent += 1;
+        }
+        anyhow::Ok(sent)
+    };
+    let (first, second) = tokio::join!(
+        work(another_copy(&api, &ting)?),
+        work(another_copy(&api, &ting)?)
+    );
+    let (first, second) = (first?, second?);
+    assert_eq!(first + second, 24);
+    assert!(first > 0 && second > 0, "both worked: {first} and {second}");
+    let sends = ting.calls("send");
+    assert_eq!(sends.len(), 24);
+    assert_eq!(keys(&sends).len(), 24, "no event twice");
+    assert_eq!(queued(&api).await?, vec![]);
+    let proofs = api.accounts.proofs();
+    assert_eq!(proofs.len(), 2, "one proof for each copy: {proofs:?}");
+    let used: HashSet<&String> = sends.iter().map(|(proof, _)| proof).collect();
+    assert_eq!(used.len(), 2, "and neither ended the other one");
+    Ok(())
+}
+
+/// A copy dies after Ting took a send and before Hook wrote that down. Another
+/// copy sends it again with the same key, by which Ting knows it.
+#[tokio::test]
+async fn a_send_cut_off_before_its_record_is_repeated_with_the_same_key() -> Result<()> {
+    let ting = StubTing::start().await?;
+    let Some(api) = TestApi::start_with_ting(Some(&ting.url)).await? else {
+        return Ok(());
+    };
+    let (cos, _, _) = setup(&api);
+    deliver_many(&api, &cos, 1).await?;
+
+    ting.mute.store(true, Ordering::SeqCst);
+    let dying = another_copy(&api, &ting)?;
+    let task = tokio::spawn(async move { dying.publish_one().await });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while ting.calls("send").is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .context("Ting received the first send")?;
+    task.abort();
+    let _aborted = task.await;
+    ting.mute.store(false, Ordering::SeqCst);
+
+    let other = another_copy(&api, &ting)?;
+    assert!(
+        !other.publish_one().await?,
+        "nobody else touches it while the lease may still be in use"
+    );
+    sqlx::query("UPDATE hook_private.ting_outbox SET lease_until = clock_timestamp()")
+        .execute(api.owner.pool())
+        .await?;
+    assert!(other.publish_one().await?);
+    let sends = ting.calls("send");
+    assert_eq!(sends.len(), 2);
+    assert_eq!(sends[0].1, sends[1].1, "the same bytes, so the same key");
+    assert_eq!(keys(&sends).len(), 1);
+    assert_eq!(queued(&api).await?, vec![]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_stopping_copy_still_sends_what_it_accepted_last() -> Result<()> {
+    let ting = StubTing::start().await?;
+    let Some(api) = TestApi::start_with_ting(Some(&ting.url)).await? else {
+        return Ok(());
+    };
+    let (cos, _, _) = setup(&api);
+    deliver_many(&api, &cos, 5).await?;
+    let readiness = Readiness::new(
+        api.application.store().clone(),
+        RuntimeDatabaseRole::Api,
+        LoginRule::Refuse,
+    );
+    // The first tick comes at once and drains every due send before waiting.
+    let interval = Duration::from_secs(3_600);
+    let (stop, stopping) = tokio::sync::watch::channel(None);
+    let running = tokio::spawn(publisher::run(
+        another_copy(&api, &ting)?,
+        interval,
+        readiness.clone(),
+        stopping,
+    ));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !queued(&api).await?.is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        anyhow::Ok(())
+    })
+    .await??;
+    assert_eq!(ting.calls("send").len(), 5);
+    readiness.stop();
+    stop.send(Some(tokio::time::Instant::now() + Duration::from_secs(10)))?;
+    tokio::time::timeout(Duration::from_secs(10), running).await??;
+    assert_eq!(queued(&api).await?, vec![]);
+    assert_eq!(ting.calls("send").len(), 5);
+
+    // Too late for another send: it stays for the next copy.
+    deliver_many(&api, &cos, 1).await?;
+    let (stop, stopping) = tokio::sync::watch::channel(Some(tokio::time::Instant::now()));
+    publisher::run(another_copy(&api, &ting)?, interval, readiness, stopping).await;
+    drop(stop);
+    assert_eq!(queued(&api).await?.len(), 1);
+    Ok(())
+}
+
 #[tokio::test]
 async fn without_ting_nothing_is_queued_and_the_api_says_delivery_is_off() -> Result<()> {
     let Some(api) = TestApi::start().await? else {
@@ -358,7 +536,7 @@ async fn without_ting_nothing_is_queued_and_the_api_says_delivery_is_off() -> Re
     assert!(
         status["reason"]
             .as_str()
-            .is_some_and(|reason| reason.contains("HOOK_TING_URL"))
+            .is_some_and(|reason| reason.contains("SILICON_TING_BACKEND_URL"))
     );
     let (_, ready) = api.call(Method::GET, "/readyz", None, None).await?;
     assert_eq!(ready["delivery"]["ting"], "disabled");

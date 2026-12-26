@@ -3,7 +3,7 @@
 
 Reads Hook's Silicon Accounts settings from ~/.silicon-hook/accounts.env (owner-only
 KEY=value lines: HOOK_APP_SECRET and HOOK_ACCOUNTS_WEBHOOK_SECRET, optionally
-ACCOUNTS_URL, HOOK_APP_ID, HOOK_TING_URL), saves the silicon-hook:production
+SILICON_ACCOUNTS_BACKEND_URL, HOOK_APP_ID, SILICON_TING_BACKEND_URL), saves the silicon-hook:production
 image and prints only the private archive path. Used when (re)building the host with
 deploy/aws/install.py; releases use the native bundle.
 """
@@ -16,9 +16,9 @@ import subprocess
 import tarfile
 import tempfile
 
-ACCOUNTS_KEYS = {'ACCOUNTS_URL', 'ACCOUNTS_API_URL', 'HOOK_APP_ID', 'HOOK_APP_SECRET', 'HOOK_ACCOUNTS_WEBHOOK_SECRET',
-                 'HOOK_ACCOUNTS_WEBHOOK_PREVIOUS_SECRET', 'HOOK_ACCOUNTS_TIMEOUT_SECONDS', 'HOOK_TING_URL',
-                 'HOOK_TING_APP_ID'}
+ACCOUNTS_KEYS = {'SILICON_ACCOUNTS_BACKEND_URL', 'SILICON_TING_BACKEND_URL', 'HOOK_APP_ID', 'HOOK_APP_SECRET',
+                 'HOOK_ACCOUNTS_WEBHOOK_SECRET', 'HOOK_ACCOUNTS_WEBHOOK_PREVIOUS_SECRET',
+                 'HOOK_ACCOUNTS_TIMEOUT_SECONDS', 'HOOK_TING_APP_ID'}
 
 os.umask(0o077)
 repo = Path(__file__).resolve().parents[2]

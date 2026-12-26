@@ -25,6 +25,9 @@ pub const APP_ID: &str = "hook";
 pub const APP_SECRET: &str = "sa_app_hook_test-secret-value";
 /// The webhook signing secret the stub signs deliveries with.
 pub const WEBHOOK_SECRET: &str = "whsec_test-webhook-secret";
+/// The issuer of the stub's tokens. Like the hosted Accounts, it is a name and
+/// not the address Hook calls.
+pub const ISSUER: &str = "https://accounts.example.test";
 /// The key id of the stub's signing key.
 pub const KEY_ID: &str = "test-key-1";
 
@@ -58,7 +61,7 @@ struct StubState {
 /// A running stub Silicon Accounts.
 #[derive(Clone)]
 pub struct StubAccounts {
-    /// Base URL (also the token issuer).
+    /// The address Hook calls.
     pub url: String,
     state: Arc<Mutex<StubState>>,
     signing: Arc<SigningKey>,
@@ -71,34 +74,61 @@ impl StubAccounts {
     ///
     /// Never in practice: binding 127.0.0.1:0 succeeds on a test machine.
     pub async fn start() -> Self {
-        let signing = SigningKey::from_bytes(&[42; 32]);
-        let state = Arc::new(Mutex::new(StubState {
-            keys: vec![(KEY_ID.to_owned(), signing.verifying_key().to_bytes())],
-            ..StubState::default()
-        }));
-        let app = Router::new()
-            .route("/.well-known/jwks.json", get(jwks))
-            .route("/v1/accounts/by-id/{id}", get(lookup_by_id))
-            .route("/v1/accounts/{uuid}", get(lookup))
-            .route("/v1/oauth/introspect", post(introspect))
-            .route("/v1/proofs/app-verification", post(app_verification))
-            .route("/v1/proofs/user-verification", post(user_verification))
-            .route("/v1/proofs/refresh", post(refresh_proof))
-            .with_state(state.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .unwrap_or_else(|error| panic!("bind the stub Accounts listener: {error}"));
         let address = listener
             .local_addr()
             .unwrap_or_else(|error| panic!("read the stub Accounts address: {error}"));
+        let stub = Self::new(format!("http://{address}"));
+        let app = stub.router();
         tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
+        stub
+    }
+
+    /// A stub that somebody else serves, with [`Self::router`], at `url`.
+    #[must_use]
+    pub fn new(url: String) -> Self {
+        let signing = SigningKey::from_bytes(&[42; 32]);
         Self {
-            url: format!("http://{address}"),
-            state,
+            url,
+            state: Arc::new(Mutex::new(StubState {
+                keys: vec![(KEY_ID.to_owned(), signing.verifying_key().to_bytes())],
+                ..StubState::default()
+            })),
             signing: Arc::new(signing),
         }
+    }
+
+    /// The stub's routes.
+    pub fn router(&self) -> Router {
+        Router::new()
+            .route("/.well-known/jwks.json", get(jwks))
+            .route("/.well-known/openid-configuration", get(openid))
+            .route("/v1/accounts/by-id/{id}", get(lookup_by_id))
+            .route("/v1/accounts/{uuid}", get(lookup))
+            .route("/v1/oauth/introspect", post(introspect))
+            .route("/v1/proofs/app-verification", post(app_verification))
+            .route("/v1/proofs/user-verification", post(user_verification))
+            .route("/v1/proofs/refresh", post(refresh_proof))
+            .with_state(self.state.clone())
+    }
+
+    /// The account with this uuid, deleted ones included.
+    #[must_use]
+    pub fn account(&self, uuid: &str) -> Option<StubAccount> {
+        self.with_state(|state| state.accounts.get(uuid).cloned())
+    }
+
+    /// Forgets every account and every ended token. Proofs stay, because Hook
+    /// keeps the ones it has.
+    pub fn forget_accounts(&self) {
+        self.with_state(|state| {
+            state.accounts.clear();
+            state.inactive_tokens.clear();
+        });
     }
 
     fn with_state<T>(&self, change: impl FnOnce(&mut StubState) -> T) -> T {
@@ -221,13 +251,13 @@ impl StubAccounts {
         });
     }
 
-    /// An access token for Hook (`aud` = hook, `iss` = this stub), valid for
+    /// An access token for Hook (`aud` = hook, `iss` = [`ISSUER`]), valid for
     /// ten minutes.
     #[must_use]
     pub fn token(&self, uuid: &str, kind: &str, id: &str) -> String {
         let now = now();
         self.sign(&json!({
-            "iss": self.url, "sub": uuid, "aud": APP_ID, "exp": now + 600, "iat": now,
+            "iss": ISSUER, "sub": uuid, "aud": APP_ID, "exp": now + 600, "iat": now,
             "nbf": now, "jti": format!("j-{uuid}-{now}"), "kind": kind, "id": id,
             "mid": format!("{APP_ID}:{uuid}"), "fid": format!("f-{uuid}"), "scope": "profile"
         }))
@@ -287,14 +317,26 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
         .into_response()
 }
 
+async fn openid(State(state): State<Arc<Mutex<StubState>>>) -> Response {
+    if state.lock().is_ok_and(|state| state.down) {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "down");
+    }
+    Json(json!({
+        "issuer": ISSUER,
+        "authorization_endpoint": format!("{ISSUER}/authorize"),
+        "token_endpoint": format!("{ISSUER}/v1/oauth/token"),
+        "jwks_uri": format!("{ISSUER}/.well-known/jwks.json"),
+    }))
+    .into_response()
+}
+
 async fn jwks(State(state): State<Arc<Mutex<StubState>>>) -> Response {
     if state.lock().is_ok_and(|state| state.down) {
         return error(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "down");
     }
     let keys = state
         .lock()
-        .map(|state| state.keys.clone())
-        .unwrap_or_default();
+        .map_or_else(|_| Vec::new(), |state| state.keys.clone());
     Json(json!({"keys": keys.iter().map(|(kid, x)| json!({
         "kty": "OKP", "crv": "Ed25519", "x": URL_SAFE_NO_PAD.encode(x),
         "kid": kid, "use": "sig", "alg": "EdDSA"
@@ -481,5 +523,27 @@ async fn refresh_proof(
             "bad app credentials",
         );
     }
-    issue(&state, "refresh", &request)
+    let token = request["proof_refresh_token"].as_str().unwrap_or_default();
+    let known = token
+        .strip_prefix("sapr_stub_")
+        .and_then(|serial| serial.parse::<usize>().ok())
+        .and_then(|serial| {
+            state
+                .lock()
+                .ok()?
+                .proofs
+                .get(serial.checked_sub(1)?)
+                .cloned()
+        });
+    let Some(mut renewed) = known else {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "invalid_refresh_token",
+            "no such proof",
+        );
+    };
+    // As in Accounts, the new proof is of the same kind, for the same scopes.
+    renewed["renews"] = json!(token);
+    let kind = renewed["kind"].as_str().unwrap_or_default().to_owned();
+    issue(&state, &kind, &renewed)
 }

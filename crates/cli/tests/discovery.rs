@@ -31,8 +31,8 @@ async fn accounts_json_is_offline_and_exact() {
             "app_id": "hook",
             "name": "Silicon Hook",
             "version": env!("CARGO_PKG_VERSION"),
-            "accounts_url": "https://accounts.teamofsilicons.com",
-            "api_url": "https://api.hook.teamofsilicons.com",
+            "accounts_url": "https://backend.accounts.teamofsilicons.com",
+            "api_url": "https://backend.hook.teamofsilicons.com",
             "api_version": "v3",
             "docs": "https://docs.hook.teamofsilicons.com",
             "repository": "https://github.com/teamofsilicons/silicon-hook",
@@ -53,8 +53,8 @@ async fn accounts_json_is_offline_and_exact() {
     let configured = hook_env(
         Some(&home.0),
         &[
-            ("ACCOUNTS_URL", "http://localhost:9590"),
-            ("SILICON_HOOK_URL", "http://example.com"),
+            ("SILICON_ACCOUNTS_BACKEND_URL", "http://localhost:9590"),
+            ("SILICON_HOOK_BACKEND_URL", "http://example.com"),
         ],
         &["accounts", "--json"],
         None,
@@ -71,6 +71,91 @@ async fn accounts_json_is_offline_and_exact() {
             .contains("http://example.com")
     );
     assert!(!home.state_dir().exists());
+}
+
+#[tokio::test]
+async fn each_backend_comes_from_the_flag_the_environment_the_setting_then_the_default() {
+    let home = Home::new();
+    let shown = async |env: &[(&str, &str)], flags: &[&str]| {
+        let mut args = flags.to_vec();
+        args.extend(["config", "show"]);
+        let run = hook_env(Some(&home.0), env, &args, None).await;
+        assert_eq!(run.code(), 0, "{}", run.stderr());
+        let value = run.json();
+        ["url", "url_source", "accounts_url", "accounts_url_source"]
+            .map(|key| value[key].as_str().unwrap_or_default().to_owned())
+    };
+    // The names used until December 2026 are gone: they change nothing.
+    let former = [
+        ("SILICON_HOOK_URL", "https://hook.former.example"),
+        ("ACCOUNTS_URL", "https://accounts.former.example"),
+    ];
+    assert_eq!(
+        shown(&former, &[]).await,
+        [
+            "https://backend.hook.teamofsilicons.com",
+            "default",
+            "https://backend.accounts.teamofsilicons.com",
+            "default"
+        ]
+    );
+    for args in [
+        ["config", "set", "url", "https://x.example"],
+        ["config", "set", "accounts-url", "https://x.example"],
+        ["--url", "https://x.example", "config", "show"],
+        ["--accounts-url", "https://x.example", "config", "show"],
+    ] {
+        let run = hook_env(Some(&home.0), &[], &args, None).await;
+        assert_eq!(run.code(), 2, "{args:?}");
+    }
+    for (key, value) in [
+        ("backend-url", "https://hook.saved.example/"),
+        ("accounts-backend-url", "https://accounts.saved.example"),
+    ] {
+        let set = hook_env(Some(&home.0), &[], &["config", "set", key, value], None).await;
+        assert_eq!(set.code(), 0, "{}", set.stderr());
+    }
+    assert_eq!(
+        shown(&[], &[]).await,
+        [
+            "https://hook.saved.example",
+            "profile",
+            "https://accounts.saved.example",
+            "profile"
+        ]
+    );
+    let environment = [
+        ("SILICON_HOOK_BACKEND_URL", "https://hook.env.example"),
+        (
+            "SILICON_ACCOUNTS_BACKEND_URL",
+            "https://accounts.env.example",
+        ),
+    ];
+    assert_eq!(
+        shown(&environment, &[]).await,
+        [
+            "https://hook.env.example",
+            "flag or environment",
+            "https://accounts.env.example",
+            "flag or environment"
+        ]
+    );
+    let flags = [
+        "--backend-url",
+        "https://hook.flag.example",
+        "--accounts-backend-url",
+        "https://accounts.flag.example",
+    ];
+    let [hook, _, accounts, _] = shown(&environment, &flags).await;
+    assert_eq!(
+        (hook.as_str(), accounts.as_str()),
+        ("https://hook.flag.example", "https://accounts.flag.example")
+    );
+    for key in ["backend-url", "accounts-backend-url"] {
+        let unset = hook_env(Some(&home.0), &[], &["config", "unset", key], None).await;
+        assert_eq!(unset.code(), 0, "{}", unset.stderr());
+    }
+    assert_eq!(shown(&[], &[]).await[1], "default");
 }
 
 #[tokio::test]

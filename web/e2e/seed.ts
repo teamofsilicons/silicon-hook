@@ -17,7 +17,7 @@ export async function seedSilicon(email: string) {
   const token = await fetch(`${stack.accounts_api_url}/v1/oauth/token`, {method: "POST", headers: {Authorization: `Basic ${Buffer.from(`hook:${stack.apps.hook.app_secret}`).toString("base64")}`, "Content-Type": "application/x-www-form-urlencoded"}, body: new URLSearchParams({grant_type: "urn:silicon:params:oauth:grant-type:slt", slt: slt.slt})});
   expect(token.status).toBe(200);
   const tokens = await token.json();
-  const status = await fetch(`${process.env.APP_API_URL || "http://127.0.0.1:4201"}/api/v3/auth/status`, {headers: {Authorization: `Bearer ${tokens.access_token}`}});
+  const status = await fetch(`${process.env.SILICON_HOOK_BACKEND_URL || "http://127.0.0.1:4201"}/api/v3/auth/status`, {headers: {Authorization: `Bearer ${tokens.access_token}`}});
   expect(status.status).toBe(200);
   return {uuid: silicon.uuid as string, id: silicon.id as string};
 }

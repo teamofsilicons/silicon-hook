@@ -32,7 +32,6 @@ use crate::{
         HookName, HookTimeZone,
     },
     error::AppError,
-    infrastructure::postgres::RuntimeDatabaseRole,
     request_context,
 };
 
@@ -43,24 +42,16 @@ pub(super) async fn liveness() -> Json<HealthResponse> {
 pub(super) async fn readiness(
     Extension(state): Extension<ApiState>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    state
-        .application
-        .store()
-        .ready_for(RuntimeDatabaseRole::Api)
-        .await
-        .map_err(|error| {
-            tracing::warn!(
-                error_code = error.diagnostic_code(),
-                "readiness database probe failed"
-            );
-            AppError::ProviderUnavailable
-        })?;
+    state.readiness.check().await.map_err(|reason| {
+        tracing::warn!(%reason, "not ready");
+        AppError::ProviderUnavailable
+    })?;
     let delivery = if state.application.delivery().is_some() {
         serde_json::json!({"ting": "enabled"})
     } else {
         serde_json::json!({
             "ting": "disabled",
-            "detail": "HOOK_TING_URL is not set: Hook receives, verifies and stores events, and delivers none through Ting."
+            "detail": "SILICON_TING_BACKEND_URL is not set: Hook receives, verifies and stores events, and delivers none through Ting."
         })
     };
     Ok(Json(
@@ -465,7 +456,7 @@ pub(super) async fn receive(
     }
     let endpoint_key = EndpointKey::parse(&endpoint_key)
         .map_err(|_| AppError::validation("invalid_endpoint_key"))?;
-    let remote_ip = extractors::client_ip(&headers, peer, state.trusted_proxy_hops)?;
+    let sender = extractors::sender(&headers, peer, &state.trusted_proxies)?;
     let outcome = state
         .application
         .receive_request(ReceiveRequestCommand {
@@ -476,7 +467,8 @@ pub(super) async fn receive(
             query: uri.query().map(ToOwned::to_owned),
             headers: extractors::capture_headers(&headers),
             body,
-            remote_ip,
+            remote_ip: sender.ip,
+            from_trusted_proxy: sender.is_trusted_proxy,
         })
         .await
         .map_err(map_application_error)?;

@@ -10,13 +10,13 @@ contract is [`openapi.yaml`](../../openapi.yaml). For a standalone frontend, sta
 Management, history and delivery operations use:
 
 ```text
-https://api.hook.teamofsilicons.com/api/v3
+https://backend.hook.teamofsilicons.com/api/v3
 ```
 
 Each hook a Silicon creates has a public endpoint:
 
 ```text
-https://api.hook.teamofsilicons.com/silicon/{silicon}/{endpoint_key}
+https://backend.hook.teamofsilicons.com/silicon/{silicon}/{endpoint_key}
 ```
 
 `{silicon}` is the Silicon's current id (`si:scout`) or its Silicon Accounts
@@ -24,7 +24,9 @@ uuid. The endpoint key is eight uppercase letters and digits, unique across Hook
 it routes the request and is never a credential: the hook's signature policy
 decides what is accepted. A URL a provider already holds keeps working after the
 Silicon changes its id: the uuid, the current id and every earlier id route to
-the same hook, and the key decides which one.
+the same hook, and the key decides which one. URLs on `https://api.hook.teamofsilicons.com`,
+given out until December 2026, no longer work: give the provider the hook's new URL,
+which has the same key.
 
 ### API version
 
@@ -119,7 +121,8 @@ retired endpoints `410`, oversized requests `413`, unsupported media `415`,
 invalid input `422` (with `details` where a safe explanation exists), redacted
 internal failures `500`, and dependency outages `503` (`accounts_unavailable` when
 Silicon Accounts did not answer a check the request needs, `proof_unavailable`
-for a proof for Ting, `provider_unavailable` for the database).
+for a proof for Ting, `provider_unavailable` when Hook's database or Ting did not
+answer).
 
 ## Silicons and access
 
@@ -319,7 +322,7 @@ Silicon Accounts: payload concat(request.headers["x-accounts-timestamp"], ".", r
 
 ## Ingress
 
-### `ANY https://api.hook.teamofsilicons.com/silicon/{silicon}/{endpoint_key}`
+### `ANY https://backend.hook.teamofsilicons.com/silicon/{silicon}/{endpoint_key}`
 
 Receives a provider request. `POST` is the common case, but every method is
 captured because some providers verify endpoints with `GET`. An optional trailing
@@ -334,7 +337,8 @@ Processing order:
    account's hooks `410 account_deleted`.
 2. Check the client address against the hook's block list. A blocked address
    receives `403 ip_blocked` (with `Retry-After`) and nothing it sent is stored.
-3. Capture the exact method, URL, headers (at most 128 fields, 64 KiB) and body
+3. Capture the exact method, URL, headers (at most 100 fields, 64 KiB; more fields
+   answer `431` with an empty body) and body
    (at most 1 MiB). Multipart bodies are parsed for expressions.
 4. If the policy requires signatures, verify. A verified request is stored, and,
    when delivery through Ting is on, its Ting send commits in the same
@@ -344,8 +348,9 @@ Processing order:
    verified and withheld requests so the answer cannot be used as a signature
    oracle.
 
-Behind a load balancer the deployment sets `HOOK_TRUSTED_PROXY_HOPS` so the
-blocked address is the real sender.
+Behind a load balancer the deployment sets `TRUSTED_PROXY_NETWORKS` or
+`HOOK_TRUSTED_PROXY_HOPS` so the blocked address is the real sender. With the
+networks, the balancer's own address is never counted or blocked.
 
 ### Safety
 
@@ -382,7 +387,7 @@ or any authorized lookup. Expired or foreign events answer `404`.
 
 ## Delivery through Ting
 
-Delivery is optional. When the operator sets `HOOK_TING_URL`, every verified
+Delivery is optional. When the operator sets `SILICON_TING_BACKEND_URL`, every verified
 request is queued for its Silicon (and for Carbons who subscribed) and sent to
 Ting as a compact reference; Hook retries until Ting confirms it stored the send,
 reusing the same bytes and key. Hook signs its calls to Ting with Silicon
@@ -390,7 +395,7 @@ Accounts proofs: an App verification proof (scopes `tings.send`, `tings.read`)
 for sends and receipts, and a User verification proof made from the caller's own
 token (scope `subscriptions.register`) for enrolment.
 
-When `HOOK_TING_URL` is unset, Hook still receives, verifies and stores every
+When `SILICON_TING_BACKEND_URL` is unset, Hook still receives, verifies and stores every
 event, queues nothing, and says so: `/readyz` reports it, `GET /delivery` answers
 `{"enabled": false, "reason": ...}`, the routes below that need Ting answer
 `409 delivery_disabled`, and publication status is `delivery_disabled`.

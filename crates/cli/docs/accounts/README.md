@@ -87,9 +87,10 @@ cannot know whether the old refresh token was spent, it does not present it
 again: it ends that sign-in (`refresh_interrupted`) and asks you to sign in
 again.
 
-A sign-in belongs to the Silicon Accounts and the Hook API it was made with. If
-`ACCOUNTS_URL` or the Hook URL changes, the CLI reports `signed_in_elsewhere`
-instead of sending the token somewhere else. Use another `--profile` to keep a
+A sign-in belongs to the Silicon Accounts and the Hook backend it was made with. If
+either address changes, the CLI reports `signed_in_elsewhere` instead of sending the
+token somewhere else. A sign-in made before both default addresses moved to
+`backend.` names asks for `hook login` once. Use another `--profile` to keep a
 second sign-in in the same home.
 
 Sign-ins made by Hook before 1.0 are not carried over. The CLI keeps their

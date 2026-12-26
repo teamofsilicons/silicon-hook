@@ -1,0 +1,90 @@
+name: Rust
+
+# Format, lints and every Rust test, with a real PostgreSQL, and the quick checks of
+# files that belong to the code. A draft pull request is checked too.
+# backend.yml builds the image and tests it, web.yml checks the websites.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Format, lints and all tests
+    # ARM, like the servers.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # Every database test creates and drops its own database and logins on this server.
+      # Without the variable they fail here, so they cannot skip themselves unseen.
+      HOOK_TEST_POSTGRES_URL: postgres://postgres@127.0.0.1:5432/postgres
+    steps:
+      - name: Get the project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that the CLI carries the newest guides
+        run: python3 scripts/bundle-cli-docs.py --check
+
+      - name: Test the Silicon Apps packager and the deployment installer
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+
+      - name: Install the Rust that rust-toolchain.toml names
+        run: rustup toolchain install
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      - name: Keep what was compiled for the next run
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # Clippy compiles every target like `cargo check`, so that needs no step of its own.
+      - name: Run strict Clippy on every target
+        run: cargo clippy --workspace --locked --all-targets --all-features -- -D warnings
+
+      - name: Make sure psql is available (the tests apply the real grants with it)
+        run: command -v psql || { sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends postgresql-client; }
+
+      # Also when Clippy found something: it says something else.
+      - name: Run all unit and PostgreSQL tests
+        if: ${{ !cancelled() }}
+        run: cargo test --workspace --locked --all-targets --all-features --no-fail-fast
+
+      - name: Build the Rust documentation without warnings
+        run: cargo doc --workspace --locked --no-deps --all-features
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+      - name: Get Node for the next step
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Check openapi.yaml
+        run: npx --yes @redocly/cli@2.49.0 lint openapi.yaml
+
+      - name: Install the checker for dependencies
+        run: cargo install cargo-deny --locked --version 0.20.2
+
+      - name: Check dependencies (known holes, licences, sources)
+        run: cargo deny --locked check

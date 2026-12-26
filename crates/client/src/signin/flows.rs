@@ -147,7 +147,7 @@ impl SignIn {
                     },
                     "invalid_response",
                     "Silicon Accounts accepted the short-lived token but its answer could not be read; the token is spent.",
-                    format!("Mint a new one with `{}` and retry; check ACCOUNTS_URL.", super::SLT_COMMAND),
+                    format!("Mint a new one with `{}` and retry; check SILICON_ACCOUNTS_BACKEND_URL.", super::SLT_COMMAND),
                     Some(response.0.as_u16()),
                 )
             })?;
@@ -272,7 +272,7 @@ fn refusal(step: Step, status: u16, body: &[u8]) -> SignInError {
         message,
         error["hint"]
             .as_str()
-            .unwrap_or("Check ACCOUNTS_URL and retry.")
+            .unwrap_or("Check SILICON_ACCOUNTS_BACKEND_URL and retry.")
             .to_owned(),
         Some(status),
     )

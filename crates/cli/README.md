@@ -35,11 +35,11 @@ A flag wins over the environment, then the saved setting, then the default.
 
 | Flag | Environment | Saved with `hook config set` | What it does |
 | --- | --- | --- | --- |
-| `--url` | `SILICON_HOOK_URL` | `url` | Hook's address |
-| `--accounts-url` | `ACCOUNTS_URL` | `accounts-url` | Silicon Accounts |
+| `--backend-url` | `SILICON_HOOK_BACKEND_URL` | `backend-url` | Hook's backend |
+| `--accounts-backend-url` | `SILICON_ACCOUNTS_BACKEND_URL` | `accounts-backend-url` | The backend of Silicon Accounts |
 | `--silicon` | | `silicon` | Whose hooks to work on |
 
-The default addresses come from the Rust client. `SILICON_HOOK_HOME` moves the state folder.
+The default addresses are in the Rust client's `src/endpoints.rs`. `SILICON_HOOK_HOME` moves the state folder.
 
 ## Where data is kept
 

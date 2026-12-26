@@ -22,6 +22,8 @@ export type { AccountKind, SessionAccount } from "../account";
 /** What the session cookie holds (sealed). */
 export interface StoredSession {
   v: 1;
+  /** The Silicon Accounts backend that issued the tokens: they are never sent to another one. */
+  ab: string;
   /** Durable server session identity; absent on cookies issued before recovery support. */
   sid?: string;
   /** Access token (an EdDSA JWT, aud = this app, 30 minutes). */
@@ -83,6 +85,8 @@ export function sessionFromCookie(cookie: string | undefined | null, now = Date.
   const value = unseal<StoredSession>(cookie, SESSION_PURPOSE);
   if (!value || value.v !== 1 || typeof value.at !== "string" || typeof value.rt !== "string" || typeof value.ae !== "number") return null;
   if (typeof value.re !== "number" || value.re <= now) return null;
+  // Issued by another Accounts, or before cookies said by which: the Carbon signs in again.
+  if (value.ab !== serverEnv().accountsBackendUrl) return null;
   if (!value.acct || typeof value.acct.uuid !== "string") return null;
   return value;
 }

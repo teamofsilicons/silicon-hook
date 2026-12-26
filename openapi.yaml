@@ -6,7 +6,7 @@ info:
   summary: Signed webhook endpoints for Silicons, with verified history and optional delivery through Ting.
   description: |
     Silicon Hook gives each Silicon signed webhook endpoints at
-    `https://api.hook.teamofsilicons.com/silicon/{silicon}/{endpoint_key}`. Every
+    `https://backend.hook.teamofsilicons.com/silicon/{silicon}/{endpoint_key}`. Every
     request to an active endpoint is answered with `webhook.ok`. Requests that
     verify against the hook's signature policy are kept for 14 days; requests
     that do not verify are withheld and kept in a separate 14-day blocked log.
@@ -30,7 +30,7 @@ info:
     id change: ingress accepts the uuid, the current id and every earlier id Hook
     has seen.
 
-    **Delivery.** When the operator sets `HOOK_TING_URL`, every verified request is
+    **Delivery.** When the operator sets `SILICON_TING_BACKEND_URL`, every verified request is
     queued for Ting as a compact reference (the recipient fetches the full request
     from Hook). Without it Hook still receives, verifies and stores every request,
     queues nothing, and the delivery routes answer `delivery_disabled`.
@@ -48,8 +48,8 @@ info:
     name: Proprietary
     identifier: LicenseRef-Proprietary
 servers:
-- url: https://api.hook.teamofsilicons.com
-  description: Hook API; public ingress may use the configured Hook web origin.
+- url: https://backend.hook.teamofsilicons.com
+  description: Hook API and public ingress.
 security:
 - bearerAuth: []
 tags:
@@ -185,6 +185,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/VersionInfo"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
         '408':
           "$ref": "#/components/responses/RequestTimeout"
   "/api/v3/auth/accounts":
@@ -340,6 +342,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/GrantResult"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
         '401':
           "$ref": "#/components/responses/Unauthorized"
         '403':
@@ -348,6 +352,8 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '415':
           "$ref": "#/components/responses/UnsupportedMediaType"
         '422':
@@ -369,6 +375,8 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
   "/api/v3/silicons/{silicon}/allow-list":
@@ -391,6 +399,8 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
   "/api/v3/silicons/{silicon}/allow-list/{account}":
@@ -417,6 +427,8 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
     delete:
@@ -433,6 +445,8 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
   "/api/v3/silicons/{silicon}/hooks":
@@ -463,6 +477,8 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '410':
           "$ref": "#/components/responses/Gone"
+        '422':
+          "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
     post:
@@ -496,6 +512,14 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '410':
+          "$ref": "#/components/responses/Gone"
+        '413':
+          description: The body exceeds 64 KiB.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
         '415':
           "$ref": "#/components/responses/UnsupportedMediaType"
         '422':
@@ -527,6 +551,8 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '422':
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
@@ -552,6 +578,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/AccountsHookConnection"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
         '401':
           "$ref": "#/components/responses/Unauthorized"
         '403':
@@ -560,6 +588,8 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
   "/api/v3/silicons/{silicon}/hooks/{hook_id}":
@@ -583,6 +613,10 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
+        '422':
+          "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
     patch:
@@ -614,6 +648,8 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '415':
           "$ref": "#/components/responses/UnsupportedMediaType"
         '422':
@@ -636,6 +672,10 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '410':
+          "$ref": "#/components/responses/Gone"
+        '422':
+          "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
   "/api/v3/silicons/{silicon}/hooks/{hook_id}/restore":
@@ -656,6 +696,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Hook"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
         '401':
           "$ref": "#/components/responses/Unauthorized"
         '403':
@@ -666,6 +708,8 @@ paths:
           "$ref": "#/components/responses/Conflict"
         '410':
           "$ref": "#/components/responses/Gone"
+        '422':
+          "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
   "/api/v3/silicons/{silicon}/hooks/{hook_id}/secret/rotate":
@@ -686,6 +730,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/SigningSecretResponse"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
         '401':
           "$ref": "#/components/responses/Unauthorized"
         '403':
@@ -694,6 +740,8 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '422':
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
@@ -716,6 +764,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Hook"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
         '401':
           "$ref": "#/components/responses/Unauthorized"
         '403':
@@ -724,6 +774,10 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '410':
+          "$ref": "#/components/responses/Gone"
+        '422':
+          "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
   "/api/v3/silicons/{silicon}/hooks/{hook_id}/events":
@@ -745,6 +799,8 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '422':
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
@@ -768,6 +824,8 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '422':
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
@@ -791,6 +849,8 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '422':
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
@@ -816,6 +876,10 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
+        '422':
+          "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
   "/api/v3/silicons/{silicon}/blocked-requests":
@@ -837,6 +901,8 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '422':
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
@@ -864,6 +930,10 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
+        '422':
+          "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
   "/api/v3/delivery":
@@ -897,6 +967,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/RecipientEnrolment"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
         '401':
           "$ref": "#/components/responses/Unauthorized"
         '409':
@@ -928,6 +1000,8 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
     post:
@@ -957,6 +1031,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '502':
           "$ref": "#/components/responses/BadGateway"
         '503':
@@ -1022,6 +1098,8 @@ paths:
           "$ref": "#/components/responses/PayloadTooLarge"
         '422':
           "$ref": "#/components/responses/UnprocessableEntity"
+        '431':
+          description: The request has more than 100 header fields. The answer has no body.
         '500':
           "$ref": "#/components/responses/InternalError"
         '503':
@@ -1226,7 +1304,7 @@ components:
       description: A required dependency cannot answer; retry shortly. `accounts_unavailable`
         when Silicon Accounts did not answer (confirming a sign-in, looking an account up),
         `proof_unavailable` when it could not issue a proof for Ting, `provider_unavailable`
-        for the database.
+        when Hook's database or Ting did not answer.
       content:
         application/json:
           schema:
@@ -1450,7 +1528,7 @@ components:
             set_webhook:
               type: string
               description: The command for Accounts installations supporting direct Silicon webhooks. Hosted Accounts routes Silicon notifications through Ting.
-              example: silicon-accounts silicon webhook set si:cos https://api.hook.teamofsilicons.com/silicon/si:cos/A1B2C3D4
+              example: silicon-accounts silicon webhook set si:cos https://backend.hook.teamofsilicons.com/silicon/si:cos/A1B2C3D4
             store_secret:
               type: string
             explanation:
@@ -1473,6 +1551,11 @@ components:
         accounts_url:
           type: string
           format: uri
+          description: The Silicon Accounts pages, and the issuer of its tokens.
+        accounts_backend_url:
+          type: string
+          format: uri
+          description: The Silicon Accounts backend, for every call to its API.
         token:
           type: object
           additionalProperties: false

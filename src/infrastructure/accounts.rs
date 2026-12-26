@@ -33,8 +33,10 @@ pub const JWKS_REFETCH_INTERVAL: Duration = Duration::from_secs(1);
 /// 30 minutes). An active answer is never reused: the routes that introspect
 /// must see a sign-out at once.
 pub const INACTIVE_TOKEN_MEMORY: Duration = Duration::from_mins(30);
-/// Account lookups this process makes per minute at most: half of the 600
-/// Silicon Accounts allows one app, leaving room for other replicas.
+/// Account lookups all copies of Hook together make per minute at most. Silicon
+/// Accounts allows one app 600 in a minute. The count is kept in PostgreSQL and
+/// starts again every minute, so the worst sixty seconds (the end of one count
+/// and the start of the next) hold twice this number, which is that limit.
 pub const LOOKUPS_PER_MINUTE: u32 = 300;
 const MAX_REMEMBERED_INACTIVE_TOKENS: usize = 10_000;
 
@@ -96,6 +98,18 @@ impl From<ClientError> for AccountsError {
     }
 }
 
+/// The right to make one account lookup. Only the shared count in PostgreSQL
+/// gives one out ([`crate::infrastructure::postgres::PostgresStore::spend_lookup`]),
+/// so no lookup can go past the limit all copies share.
+#[derive(Debug)]
+pub struct LookupPermit(());
+
+impl LookupPermit {
+    pub(crate) const fn counted() -> Self {
+        Self(())
+    }
+}
+
 /// Result of looking an account up.
 #[derive(Clone, Debug)]
 pub enum Lookup {
@@ -128,12 +142,13 @@ struct Inner {
     client: AccountsClient,
     app_id: String,
     app_secret: SecretString,
-    issuer: String,
+    backend: String,
+    /// Known from the settings; otherwise the client reads it from the backend.
+    issuer: Option<String>,
     webhook_secrets: Vec<SecretString>,
     jwks: RwLock<JwksState>,
     jwks_fetch: tokio::sync::Mutex<()>,
     inactive_tokens: Mutex<HashMap<[u8; 32], Instant>>,
-    lookups: Mutex<(Instant, u32)>,
 }
 
 #[derive(Default)]
@@ -147,6 +162,7 @@ impl fmt::Debug for AccountsGateway {
         formatter
             .debug_struct("AccountsGateway")
             .field("app_id", &self.inner.app_id)
+            .field("backend", &self.inner.backend)
             .field("issuer", &self.inner.issuer)
             .finish_non_exhaustive()
     }
@@ -160,7 +176,7 @@ impl AccountsGateway {
     /// Returns an error when the HTTP client cannot be built.
     pub fn new(settings: &AccountsSettings) -> Result<Self, AccountsError> {
         let client = AccountsClient::builder()
-            .base_url(settings.api_origin())
+            .base_url(settings.backend_origin())
             .timeout(settings.request_timeout)
             .connect_timeout(settings.request_timeout.min(Duration::from_secs(5)))
             .user_agent(concat!("silicon-hook/", env!("CARGO_PKG_VERSION")))
@@ -170,12 +186,12 @@ impl AccountsGateway {
                 client,
                 app_id: settings.app_id.clone(),
                 app_secret: settings.app_secret.clone(),
-                issuer: settings.issuer(),
+                backend: settings.backend_origin(),
+                issuer: settings.issuer.clone(),
                 webhook_secrets: settings.webhook_secrets.clone(),
                 jwks: RwLock::new(JwksState::default()),
                 jwks_fetch: tokio::sync::Mutex::new(()),
                 inactive_tokens: Mutex::new(HashMap::new()),
-                lookups: Mutex::new((Instant::now(), 0)),
             }),
         })
     }
@@ -186,10 +202,25 @@ impl AccountsGateway {
         &self.inner.app_id
     }
 
-    /// The issuer Hook accepts (`iss`), which is also the public Accounts URL.
+    /// The Accounts backend Hook calls, without a trailing slash.
     #[must_use]
-    pub fn issuer(&self) -> &str {
-        &self.inner.issuer
+    pub fn backend(&self) -> &str {
+        &self.inner.backend
+    }
+
+    /// The issuer Hook accepts (`iss`), which is also the address of the
+    /// Accounts pages. Read once from the backend's `openid-configuration` unless
+    /// the settings name it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the backend cannot be asked; the next call asks
+    /// again.
+    pub async fn issuer(&self) -> Result<&str, AccountsError> {
+        match &self.inner.issuer {
+            Some(issuer) => Ok(issuer),
+            None => Ok(self.inner.client.issuer().await?),
+        }
     }
 
     /// Whether a webhook secret is configured.
@@ -206,8 +237,12 @@ impl AccountsGateway {
     /// Hook, and [`VerifyFailure::Unavailable`] when the signing keys cannot
     /// be fetched.
     pub async fn verify(&self, token: &str) -> Result<Claims, VerifyFailure> {
-        let mut options =
-            VerifyOptions::for_app(&self.inner.app_id).with_issuer(self.inner.issuer.clone());
+        let issuer = self.issuer().await.map_err(|error| {
+            VerifyFailure::Unavailable(format!(
+                "could not read the issuer of Silicon Accounts tokens: {error}"
+            ))
+        })?;
+        let mut options = VerifyOptions::for_app(&self.inner.app_id).with_issuer(issuer);
         options.leeway_seconds = 0;
         let keys = self.current_keys().await?;
         match verify_access_token(&keys, token, &options) {
@@ -291,32 +326,13 @@ impl AccountsGateway {
         Ok(active)
     }
 
-    /// Looks an account up by uuid (counts against 600 lookups per minute).
+    /// Looks an account up by uuid.
     ///
     /// # Errors
     ///
     /// Returns an error when Accounts cannot answer.
-    pub async fn lookup(&self, uuid: &str) -> Result<Lookup, AccountsError> {
-        self.spend_lookup()?;
+    pub async fn lookup(&self, _permit: LookupPermit, uuid: &str) -> Result<Lookup, AccountsError> {
         classify_lookup(self.app().lookup(uuid).await)
-    }
-
-    /// Counts one lookup against this process's per-minute budget.
-    fn spend_lookup(&self) -> Result<(), AccountsError> {
-        let mut budget =
-            self.inner.lookups.lock().map_err(|_| {
-                AccountsError::Unavailable("the lookup budget is poisoned".to_owned())
-            })?;
-        if budget.0.elapsed() >= Duration::from_secs(60) {
-            *budget = (Instant::now(), 0);
-        }
-        if budget.1 >= LOOKUPS_PER_MINUTE {
-            return Err(AccountsError::Unavailable(format!(
-                "Hook already looked up {LOOKUPS_PER_MINUTE} accounts this minute; retry in a minute"
-            )));
-        }
-        budget.1 += 1;
-        Ok(())
     }
 
     /// Looks an account up by its current `c:`/`si:` id.
@@ -324,8 +340,11 @@ impl AccountsGateway {
     /// # Errors
     ///
     /// Returns an error when Accounts cannot answer.
-    pub async fn lookup_by_id(&self, id: &str) -> Result<Lookup, AccountsError> {
-        self.spend_lookup()?;
+    pub async fn lookup_by_id(
+        &self,
+        _permit: LookupPermit,
+        id: &str,
+    ) -> Result<Lookup, AccountsError> {
         classify_lookup(self.app().lookup_by_id(id).await)
     }
 
@@ -467,7 +486,7 @@ fn token_hint(error: &TokenError) -> &'static str {
             "Send a token issued to Hook: sign in with hook login, or exchange a short-lived token minted with silicon-accounts login --app hook."
         }
         TokenError::WrongIssuer { .. } => {
-            "The token comes from a different Silicon Accounts deployment than the one Hook trusts (ACCOUNTS_URL)."
+            "The token comes from a different Silicon Accounts deployment than the one Hook trusts (SILICON_ACCOUNTS_BACKEND_URL)."
         }
         _ => "Send the access_token Silicon Accounts issued to Hook, exactly as received.",
     }

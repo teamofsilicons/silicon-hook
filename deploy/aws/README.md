@@ -19,7 +19,8 @@ of it runs on this host.
 - Stack: `silicon-hook-standalone` ([template](standalone.yaml)).
 - Server until 2026-12-25: `i-04398b332e0a3c1b7`.
 - API and provider ingress: `https://api.hook.teamofsilicons.com`. The old
-  `https://backend.hook.teamofsilicons.com` answers 410.
+  `https://backend.hook.teamofsilicons.com` answers 410. The move to
+  `backend.hook` is [prepared, not live](backend-address/README.md).
 - Web console: `https://hook.teamofsilicons.com`, Vercel project `silicon-hook-frontend`.
 - Private artifacts and backups: `silicon-hook-standalone-artifacts-lxpfsbc0jpuk`.
 
@@ -61,9 +62,13 @@ the host fails or is replaced.
 1. Create the stack from [standalone.yaml](standalone.yaml).
 2. Build the `silicon-hook:production` image from the repository root
    (`docker build --platform linux/arm64 -t silicon-hook:production .`).
+   **This does not work since 26 December 2026:** the Dockerfile now builds the image for
+   [pods](../pods/README.md) with one program, `/server`, and `install.py` starts the older
+   programs. Before that the build failed too, because the Dockerfile lacked `openapi.yaml`.
 3. Put Hook's Silicon Accounts settings in `~/.silicon-hook/accounts.env`
    (owner-only, one `KEY=value` per line): `HOOK_APP_SECRET` and
-   `HOOK_ACCOUNTS_WEBHOOK_SECRET`, optionally `ACCOUNTS_URL` and `HOOK_TING_URL`.
+   `HOOK_ACCOUNTS_WEBHOOK_SECRET`, optionally
+   `SILICON_ACCOUNTS_BACKEND_URL` and `SILICON_TING_BACKEND_URL`.
    Run [prepare.py](prepare.py); it prints only the private archive path.
 4. Upload the archive and [install.py](install.py) under the bucket's
    `releases/` prefix and run [install-command.json](install-command.json)

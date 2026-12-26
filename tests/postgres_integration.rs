@@ -148,8 +148,8 @@ fn application(store: PostgresStore, now: OffsetDateTime) -> Result<HookApplicat
     )?;
     // These tests act with fixed authorization contexts; nothing calls Accounts.
     let accounts = AccountsGateway::new(&AccountsSettings {
-        public_url: Url::parse("http://127.0.0.1:9")?,
-        api_url: Url::parse("http://127.0.0.1:9")?,
+        backend_url: Url::parse("http://127.0.0.1:9")?,
+        issuer: None,
         app_id: "hook".to_owned(),
         app_secret: secrecy::SecretString::from("unused-test-app-secret"),
         webhook_secrets: Vec::new(),
@@ -236,6 +236,7 @@ async fn receive(
             headers,
             body: Bytes::from_static(body),
             remote_ip,
+            from_trusted_proxy: false,
         })
         .await
 }
@@ -308,7 +309,7 @@ async fn migrations_apply_and_readiness_proves_the_schema_contract() -> Result<(
     let applied = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM _sqlx_migrations")
         .fetch_one(pool)
         .await?;
-    assert_eq!(applied, 21);
+    assert_eq!(applied, 22);
 
     let mut absent_environment = pool.begin().await?;
     sqlx::query("SELECT set_config('hook.environment_id', $1, true)")

@@ -165,7 +165,7 @@ impl From<ClientError> for CliError {
                 EXIT_FAILURE,
                 "hook_unreachable",
                 format!("Hook could not be reached: {error}."),
-                "Check the network and the Hook URL (`hook config show`; SILICON_HOOK_URL or --url), then retry.",
+                "Check the network and the Hook URL (`hook config show`; SILICON_HOOK_BACKEND_URL or --backend-url), then retry.",
             ),
             ClientError::Protocol(message) => Self::new(
                 EXIT_FAILURE,

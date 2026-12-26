@@ -1,0 +1,73 @@
+# What Hook's backend needs from the infrastructure. deploy/pods/README.md explains it.
+name: hook
+group: app
+host: backend.hook.teamofsilicons.com
+serve: ["/server", "serve"]
+migrate: ["/server", "migrate"]
+port: 8080
+
+needs:
+  postgres: true
+  postgres_users: [api, worker, migrator]   # three logins with different rights, none of them a superuser
+  files: []
+  valkey: false
+  other: []
+
+env:
+  SILICON_HOOK_BACKEND_URL: Hook's own address, in every webhook URL it gives out
+  SILICON_ACCOUNTS_BACKEND_URL: Where Accounts answers
+  SILICON_TING_BACKEND_URL: Where Ting answers. Without it Hook delivers nothing
+  HOOK_ENCRYPTION_CURRENT_VERSION: The number of the key in HOOK_ENCRYPTION_KEYS that encrypts new secrets
+  HOOK_API_DATABASE_ROLE: The name of the api login. migrate gives it its rights
+  HOOK_WORKER_DATABASE_ROLE: The name of the worker login. migrate gives it its rights
+  HOOK_APP_ID: Hook's app id at Accounts. Default hook
+  HOOK_TING_APP_ID: Ting's app id at Accounts. Default ting
+  HOOK_THREADS: Threads of one copy. Default 2
+  HOOK_DATABASE_MAX_CONNECTIONS: Database connections of one server copy. Default 5
+  HOOK_WORKER_DATABASE_MAX_CONNECTIONS: Database connections of one worker. Default 2
+  HOOK_CONCURRENCY_LIMIT: Requests one copy works on at the same time, except large ones. Default 256
+  HOOK_SHUTDOWN_TIMEOUT_SECONDS: The one deadline for stopping. Default 25
+  HOOK_SHUTDOWN_DRAIN_SECONDS: How much of it a stopping copy still accepts requests. Default 5
+  HOOK_LOG_FILTER: What is logged. Default silicon_hook=info,tower_http=info
+
+secrets:
+  - HOOK_DATABASE_URL                       # the api login
+  - HOOK_ENCRYPTION_KEYS                    # moves unchanged: without it no saved signing secret can be read
+  - HOOK_CURSOR_SIGNING_KEY
+  - HOOK_APP_SECRET
+  - HOOK_ACCOUNTS_WEBHOOK_SECRET
+  - HOOK_ACCOUNTS_WEBHOOK_PREVIOUS_SECRET   # only while the webhook secret is being changed
+migrate_secrets: [HOOK_MIGRATOR_DATABASE_URL]
+
+optional:
+  - HOOK_ACCOUNTS_WEBHOOK_PREVIOUS_SECRET
+  - HOOK_APP_ID
+  - HOOK_TING_APP_ID
+  - HOOK_THREADS
+  - HOOK_DATABASE_MAX_CONNECTIONS
+  - HOOK_WORKER_DATABASE_MAX_CONNECTIONS
+  - HOOK_CONCURRENCY_LIMIT
+  - HOOK_SHUTDOWN_TIMEOUT_SECONDS
+  - HOOK_SHUTDOWN_DRAIN_SECONDS
+  - HOOK_LOG_FILTER
+
+calls: [accounts, ting]
+
+size: { cpu: 100m, memory: 64Mi, memory_limit: 256Mi, tmp: 16Mi }
+scale: { min: 1, max: 6, cpu_percent: 70 }
+
+workers:
+  - name: worker                            # deletes what is past its keeping time
+    command: ["/server", "worker"]
+    size: { cpu: 50m, memory: 32Mi, memory_limit: 128Mi }
+    scale: { min: 1, max: 2, cpu_percent: 70 }
+    health: true
+    secrets:
+      HOOK_DATABASE_URL: HOOK_WORKER_DATABASE_URL   # the worker login, and nothing else
+
+live_connections: false
+max_request_mb: 1
+max_request_seconds: 15
+stop_seconds: 30
+jobs: []
+data_today: postgres on the server

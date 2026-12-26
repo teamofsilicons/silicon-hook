@@ -3,28 +3,53 @@
 use std::{
     collections::BTreeMap,
     env, fmt,
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     num::{NonZeroU16, NonZeroU32, NonZeroUsize},
     str::FromStr,
     time::Duration,
 };
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use ipnet::IpNet;
 use secrecy::{ExposeSecret as _, SecretString};
 use thiserror::Error;
 use url::Url;
 use zeroize::Zeroizing;
 
-/// Production Silicon Accounts.
-pub const DEFAULT_ACCOUNTS_URL: &str = "https://accounts.teamofsilicons.com";
+use crate::endpoints;
+
 /// Ting's Silicon Accounts app id, the receiving app of Hook's Ting proofs.
 pub const DEFAULT_TING_APP_ID: &str = "ting";
+/// Hook's own address.
+const HOOK_BACKEND: &str = "SILICON_HOOK_BACKEND_URL";
+/// The Accounts backend Hook calls.
+const ACCOUNTS_BACKEND: &str = "SILICON_ACCOUNTS_BACKEND_URL";
+/// The Ting backend Hook delivers through.
+const TING_BACKEND: &str = "SILICON_TING_BACKEND_URL";
+/// Addresses whose setting has a new name, and that name. A Hook that finds
+/// only the former one does not start: ignoring it would call another service,
+/// or stop delivery, without saying so.
+const RENAMED_ADDRESSES: &[(&str, &str)] = &[
+    ("HOOK_PUBLIC_BASE_URL", HOOK_BACKEND),
+    ("ACCOUNTS_URL", ACCOUNTS_BACKEND),
+    ("ACCOUNTS_API_URL", ACCOUNTS_BACKEND),
+    ("HOOK_TING_URL", TING_BACKEND),
+];
 const MAX_INGRESS_BODY_BYTES: usize = 1024 * 1024;
 const MAX_MANAGEMENT_BODY_BYTES: usize = 64 * 1024;
 const MAX_KEYRING_ENTRIES: usize = 16;
 const MAX_MAINTENANCE_BATCH_SIZE: usize = 10_000;
 const MAX_MAINTENANCE_BATCHES_PER_CYCLE: u16 = 1_000;
 const MAX_TRUSTED_PROXY_HOPS: u8 = 8;
+/// Set by the infrastructure for every app.
+const TRUSTED_NETWORKS: &str = "TRUSTED_PROXY_NETWORKS";
+const MAX_THREADS: usize = 64;
+/// Requests one copy works on at the same time, except those with a large body:
+/// `api::places` has the numbers and what they mean for the memory.
+const DEFAULT_CONCURRENCY_LIMIT: &str = "256";
+/// Database logins the grants are written for, unless a setting names others.
+const DEFAULT_API_ROLE: &str = "silicon_hook_api";
+const DEFAULT_WORKER_ROLE: &str = "silicon_hook_worker";
 
 /// Fully validated settings required by the HTTP API process.
 #[derive(Clone, Debug)]
@@ -47,6 +72,28 @@ pub struct ApiSettings {
     pub policy: PolicySettings,
     /// Variables that are set but no longer read, with what replaced them.
     pub obsolete_variables: Vec<String>,
+    /// Whether a setting says what stands in front of Hook, even if it says
+    /// that nothing does.
+    pub proxies_are_named: bool,
+}
+
+impl ApiSettings {
+    /// Refuses settings that leave open what stands in front of Hook. Behind a
+    /// load balancer, a forgotten setting makes Hook take it for the sender of
+    /// every webhook, and nobody notices until webhooks are refused.
+    ///
+    /// # Errors
+    ///
+    /// Returns which settings are missing.
+    pub fn require_named_proxies(&self) -> Result<(), SettingsError> {
+        if self.proxies_are_named {
+            return Ok(());
+        }
+        Err(invalid(
+            TRUSTED_NETWORKS,
+            "is missing: set it to the networks of the load balancer in front of Hook, or set HOOK_TRUSTED_PROXY_HOPS (0 if nothing is in front)",
+        ))
+    }
 }
 
 /// Fully validated settings required by the maintenance worker process.
@@ -58,6 +105,9 @@ pub struct WorkerProcessSettings {
     pub shutdown: ShutdownSettings,
     /// Runtime PostgreSQL pool settings.
     pub database: DatabaseSettings,
+    /// Where `hook-server worker` answers `/healthz` and `/readyz`. The separate
+    /// `hook-worker` program listens nowhere.
+    pub bind_addr: SocketAddr,
     /// Retention maintenance policy.
     pub maintenance: MaintenanceSettings,
 }
@@ -66,7 +116,7 @@ pub struct WorkerProcessSettings {
 #[derive(Clone, Debug)]
 pub struct TingSettings {
     /// Trusted Ting API origin; proofs are only ever sent to this origin.
-    /// `None` (`HOOK_TING_URL` unset) disables delivery: Hook keeps receiving
+    /// `None` (`SILICON_TING_BACKEND_URL` unset) disables delivery: Hook keeps receiving
     /// and storing events, and queues nothing for Ting.
     pub base_url: Option<Url>,
     /// Ting's Silicon Accounts app id (`HOOK_TING_APP_ID`, default `ting`):
@@ -83,14 +133,10 @@ impl TingSettings {
         source: &impl ConfigurationSource,
         environment: RuntimeEnvironment,
     ) -> Result<Self, SettingsError> {
-        let base_url = source
-            .optional("HOOK_TING_URL")
-            .map(|raw| {
-                let url = parse_url("HOOK_TING_URL", &raw)?;
-                validate_service_origin(environment, &url, "HOOK_TING_URL")?;
-                Ok::<_, SettingsError>(url)
-            })
-            .transpose()?;
+        let base_url = source.address(TING_BACKEND)?;
+        if let Some(url) = &base_url {
+            validate_service_origin(environment, url, TING_BACKEND)?;
+        }
         let app_id = source.value_or("HOOK_TING_APP_ID", DEFAULT_TING_APP_ID);
         validate_app_id("HOOK_TING_APP_ID", &app_id)?;
         let request_seconds: u64 = source.parse_or("HOOK_TING_TIMEOUT_SECONDS", "10")?;
@@ -123,6 +169,17 @@ pub struct MigrationSettings {
     pub process: ProcessSettings,
     /// Privileged migration pool settings.
     pub database: DatabaseSettings,
+    /// Database logins that receive the runtime grants after a migration.
+    pub roles: RuntimeRoleNames,
+}
+
+/// Names of the two restricted database logins.
+#[derive(Clone, Debug)]
+pub struct RuntimeRoleNames {
+    /// Login of the HTTP API (`HOOK_API_DATABASE_ROLE`).
+    pub api: String,
+    /// Login of the retention worker (`HOOK_WORKER_DATABASE_ROLE`).
+    pub worker: String,
 }
 
 /// Settings shared by all executable process boundaries.
@@ -132,13 +189,20 @@ pub struct ProcessSettings {
     pub environment: RuntimeEnvironment,
     /// Structured tracing filter.
     pub log_filter: String,
+    /// Threads that `hook-server` works with (`HOOK_THREADS`). A container sees
+    /// every processor of its host, so the number is a setting and not a guess.
+    pub threads: usize,
 }
 
-/// Graceful shutdown deadline shared by long-running processes.
+/// Graceful shutdown policy shared by long-running processes.
 #[derive(Clone, Copy, Debug)]
 pub struct ShutdownSettings {
-    /// Maximum time allowed for in-flight work to stop.
+    /// The one deadline for everything that stopping includes, counted from the
+    /// signal.
     pub timeout: Duration,
+    /// How long the API still accepts requests after the signal, while `/readyz`
+    /// already says 503, so the load balancer can stop sending first.
+    pub drain: Duration,
 }
 
 /// Deployment environment used to enforce unsafe-development feature gates.
@@ -165,7 +229,7 @@ impl RuntimeEnvironment {
 pub struct ServerSettings {
     /// Address on which the API listens.
     pub bind_addr: SocketAddr,
-    /// Canonical externally visible Hook origin.
+    /// The address Hook gives out for webhooks and API calls.
     pub public_base_url: Url,
     /// Maximum request processing duration.
     pub request_timeout: Duration,
@@ -175,11 +239,69 @@ pub struct ServerSettings {
     pub max_management_body_bytes: usize,
     /// Maximum concurrent in-flight requests per replica.
     pub concurrency_limit: usize,
-    /// Number of trusted reverse proxies that append `X-Forwarded-For`.
-    ///
-    /// Zero means the TCP peer address is the client. With `n` trusted hops,
-    /// the client is the `n`-th address from the right of the header.
-    pub trusted_proxy_hops: u8,
+    /// Whom Hook believes about the sender of a webhook.
+    pub trusted_proxies: TrustedProxies,
+}
+
+/// Whose `X-Forwarded-For` header names the sender of a webhook.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TrustedProxies {
+    /// This many proxies in front of Hook each append one address. Zero means
+    /// the TCP peer address is the sender. With `n` proxies, the sender is the
+    /// `n`-th address from the right of the header.
+    Counted(u8),
+    /// The proxies have an address in one of these networks. The sender is the
+    /// last address in the header that is in none of them.
+    Networks(Vec<IpNet>),
+}
+
+impl TrustedProxies {
+    /// `TRUSTED_PROXY_NETWORKS` if it is set, else `HOOK_TRUSTED_PROXY_HOPS`.
+    fn load(source: &impl ConfigurationSource) -> Result<Self, SettingsError> {
+        if let Some(networks) = source.optional(TRUSTED_NETWORKS) {
+            return networks
+                .split(',')
+                .map(|network| trusted_network(network.trim()))
+                .collect::<Result<_, _>>()
+                .map(Self::Networks);
+        }
+        let hops: u8 = source.parse_or("HOOK_TRUSTED_PROXY_HOPS", "0")?;
+        if hops > MAX_TRUSTED_PROXY_HOPS {
+            return Err(invalid(
+                "HOOK_TRUSTED_PROXY_HOPS",
+                format!("must be between 0 and {MAX_TRUSTED_PROXY_HOPS}"),
+            ));
+        }
+        Ok(Self::Counted(hops))
+    }
+}
+
+fn trusted_network(value: &str) -> Result<IpNet, SettingsError> {
+    let network = value
+        .parse::<IpNet>()
+        .or_else(|_| value.parse::<IpAddr>().map(IpNet::from))
+        .map_err(|_| {
+            invalid(
+                TRUSTED_NETWORKS,
+                format!(
+                    "'{value}' is not a network; write networks like 10.0.0.0/16 or 2001:db8::/32, separated by commas"
+                ),
+            )
+        })?;
+    if network.prefix_len() == 0 {
+        return Err(invalid(
+            TRUSTED_NETWORKS,
+            format!("'{value}' is every address, so any sender could pretend to be another one"),
+        ));
+    }
+    // Hook compares IPv4 addresses as IPv4, so such a network would never match.
+    if matches!(network, IpNet::V6(v6) if v6.addr().to_ipv4_mapped().is_some()) {
+        return Err(invalid(
+            TRUSTED_NETWORKS,
+            format!("'{value}' is IPv4 written as IPv6; write it like 10.0.0.0/16"),
+        ));
+    }
+    Ok(network)
 }
 
 /// PostgreSQL connection-pool policy.
@@ -210,15 +332,16 @@ pub struct CryptoSettings {
 
 /// Silicon Accounts settings.
 ///
-/// Access tokens are verified locally against the JWKS (`iss` = the public URL,
-/// `aud` = the app id); lookups, introspection and proofs use the app's
-/// credentials against the API URL.
+/// Every call (signing keys, lookups, introspection, proofs) goes to the
+/// backend. Access tokens are verified locally: `iss` = the issuer, `aud` = the
+/// app id.
 #[derive(Clone)]
 pub struct AccountsSettings {
-    /// Public origin: the issuer of access tokens and the host of sign-in pages.
-    pub public_url: Url,
-    /// Origin Hook calls server to server; the public origin unless set.
-    pub api_url: Url,
+    /// The Accounts backend Hook calls.
+    pub backend_url: Url,
+    /// The `iss` of its access tokens, when it is known without asking. `None`:
+    /// Hook reads it from the backend's `openid-configuration`.
+    pub issuer: Option<String>,
     /// Hook's app id at Silicon Accounts (the `aud` of its access tokens).
     pub app_id: String,
     /// Hook's app secret, used only server side.
@@ -231,17 +354,10 @@ pub struct AccountsSettings {
 }
 
 impl AccountsSettings {
-    /// The exact `iss` value of Hook's access tokens: the public origin
-    /// without a trailing slash.
+    /// The Accounts backend without a trailing slash.
     #[must_use]
-    pub fn issuer(&self) -> String {
-        origin_string(&self.public_url)
-    }
-
-    /// The server-to-server origin without a trailing slash.
-    #[must_use]
-    pub fn api_origin(&self) -> String {
-        origin_string(&self.api_url)
+    pub fn backend_origin(&self) -> String {
+        origin_string(&self.backend_url)
     }
 }
 
@@ -249,8 +365,8 @@ impl fmt::Debug for AccountsSettings {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("AccountsSettings")
-            .field("public_url", &self.public_url.as_str())
-            .field("api_url", &self.api_url.as_str())
+            .field("backend_url", &self.backend_url.as_str())
+            .field("issuer", &self.issuer)
             .field("app_id", &self.app_id)
             .field("app_secret", &"[REDACTED]")
             .field("webhook_secrets", &self.webhook_secrets.len())
@@ -346,6 +462,9 @@ impl ApiSettings {
             ting,
             policy,
             obsolete_variables,
+            proxies_are_named: [TRUSTED_NETWORKS, "HOOK_TRUSTED_PROXY_HOPS"]
+                .into_iter()
+                .any(|name| source.optional(name).is_some()),
         })
     }
 }
@@ -366,13 +485,15 @@ impl WorkerProcessSettings {
         let process = ProcessSettings::load(source, "silicon_hook=info")?;
         let environment = process.environment;
         let shutdown = ShutdownSettings::load(source)?;
-        let database = DatabaseSettings::runtime(source, environment)?;
+        let database = DatabaseSettings::worker(source, environment)?;
+        let bind_addr = bind_addr(source)?;
         let maintenance = MaintenanceSettings::load(source)?;
 
         Ok(Self {
             process,
             shutdown,
             database,
+            bind_addr,
             maintenance,
         })
     }
@@ -403,7 +524,23 @@ impl MigrationSettings {
             statement_timeout: source
                 .positive_duration_seconds("HOOK_MIGRATION_STATEMENT_TIMEOUT_SECONDS", 300)?,
         };
-        Ok(Self { process, database })
+        let roles = RuntimeRoleNames {
+            api: source.value_or("HOOK_API_DATABASE_ROLE", DEFAULT_API_ROLE),
+            worker: source.value_or("HOOK_WORKER_DATABASE_ROLE", DEFAULT_WORKER_ROLE),
+        };
+        validate_role_name("HOOK_API_DATABASE_ROLE", &roles.api)?;
+        validate_role_name("HOOK_WORKER_DATABASE_ROLE", &roles.worker)?;
+        if roles.api == roles.worker {
+            return Err(invalid(
+                "HOOK_WORKER_DATABASE_ROLE",
+                "must differ from HOOK_API_DATABASE_ROLE: the two logins have different rights",
+            ));
+        }
+        Ok(Self {
+            process,
+            database,
+            roles,
+        })
     }
 }
 
@@ -415,23 +552,34 @@ impl ProcessSettings {
         let environment = source.parse_or("HOOK_ENVIRONMENT", "development")?;
         let log_filter = source.value_or("HOOK_LOG_FILTER", default_log_filter);
         validate_log_filter(&log_filter)?;
+        let threads = source.parse_or("HOOK_THREADS", "2")?;
+        validate_positive_at_most("HOOK_THREADS", threads, MAX_THREADS)?;
         Ok(Self {
             environment,
             log_filter,
+            threads,
         })
     }
 }
 
 impl ShutdownSettings {
     fn load(source: &impl ConfigurationSource) -> Result<Self, SettingsError> {
-        Ok(Self {
-            timeout: source.bounded_duration_seconds(
-                "HOOK_SHUTDOWN_TIMEOUT_SECONDS",
-                30,
-                1,
-                300,
-            )?,
-        })
+        let timeout =
+            source.bounded_duration_seconds("HOOK_SHUTDOWN_TIMEOUT_SECONDS", 25, 1, 300)?;
+        // A fifth of the deadline: 5 of the usual 25 seconds.
+        let drain = source.bounded_duration_seconds(
+            "HOOK_SHUTDOWN_DRAIN_SECONDS",
+            timeout.as_secs() / 5,
+            0,
+            300,
+        )?;
+        if drain >= timeout {
+            return Err(invalid(
+                "HOOK_SHUTDOWN_DRAIN_SECONDS",
+                "must be lower than HOOK_SHUTDOWN_TIMEOUT_SECONDS, which includes it",
+            ));
+        }
+        Ok(Self { timeout, drain })
     }
 }
 
@@ -440,13 +588,17 @@ impl ServerSettings {
         source: &impl ConfigurationSource,
         environment: RuntimeEnvironment,
     ) -> Result<Self, SettingsError> {
-        let public_base_url = if environment.is_production() {
-            source.required_url("HOOK_PUBLIC_BASE_URL")?
-        } else {
-            source.url_or("HOOK_PUBLIC_BASE_URL", "http://127.0.0.1:8080")?
+        let public_base_url = match source.address(HOOK_BACKEND)? {
+            Some(url) => url,
+            None if environment.is_production() => {
+                return Err(SettingsError::Missing(HOOK_BACKEND));
+            }
+            None => parse_url(HOOK_BACKEND, "http://127.0.0.1:8080")?,
         };
-        validate_http_url(environment, &public_base_url, "HOOK_PUBLIC_BASE_URL")?;
-        validate_public_base_url(&public_base_url)?;
+        validate_http_url(environment, &public_base_url, HOOK_BACKEND)?;
+        if public_base_url.path() != "/" {
+            return Err(invalid(HOOK_BACKEND, "must be an origin without a path"));
+        }
 
         let max_ingress_body_bytes = source.bounded_usize(
             "HOOK_MAX_INGRESS_BODY_BYTES",
@@ -460,18 +612,12 @@ impl ServerSettings {
             MAX_MANAGEMENT_BODY_BYTES,
             MAX_MANAGEMENT_BODY_BYTES,
         )?;
-        let concurrency_limit = source.parse_or("HOOK_CONCURRENCY_LIMIT", "1024")?;
+        let concurrency_limit =
+            source.parse_or("HOOK_CONCURRENCY_LIMIT", DEFAULT_CONCURRENCY_LIMIT)?;
         validate_positive_at_most("HOOK_CONCURRENCY_LIMIT", concurrency_limit, 65_536)?;
-        let trusted_proxy_hops: u8 = source.parse_or("HOOK_TRUSTED_PROXY_HOPS", "0")?;
-        if trusted_proxy_hops > MAX_TRUSTED_PROXY_HOPS {
-            return Err(invalid(
-                "HOOK_TRUSTED_PROXY_HOPS",
-                format!("must be between 0 and {MAX_TRUSTED_PROXY_HOPS}"),
-            ));
-        }
 
         Ok(Self {
-            bind_addr: source.parse_or("HOOK_BIND_ADDR", "127.0.0.1:8080")?,
+            bind_addr: bind_addr(source)?,
             public_base_url,
             request_timeout: source.bounded_duration_seconds(
                 "HOOK_REQUEST_TIMEOUT_SECONDS",
@@ -482,7 +628,7 @@ impl ServerSettings {
             max_ingress_body_bytes,
             max_management_body_bytes,
             concurrency_limit,
-            trusted_proxy_hops,
+            trusted_proxies: TrustedProxies::load(source)?,
         })
     }
 }
@@ -496,7 +642,7 @@ impl DatabaseSettings {
         validate_database_url(environment, &raw_url, "HOOK_DATABASE_URL")?;
         let settings = Self {
             url: SecretString::from(raw_url),
-            max_connections: source.parse_or("HOOK_DATABASE_MAX_CONNECTIONS", "16")?,
+            max_connections: source.parse_or("HOOK_DATABASE_MAX_CONNECTIONS", "5")?,
             min_connections: source.parse_or("HOOK_DATABASE_MIN_CONNECTIONS", "1")?,
             acquire_timeout: source
                 .positive_duration_seconds("HOOK_DATABASE_ACQUIRE_TIMEOUT_SECONDS", 3)?,
@@ -510,6 +656,25 @@ impl DatabaseSettings {
             ));
         }
         Ok(settings)
+    }
+
+    /// The worker needs one connection for its cleanup and one for `/readyz`.
+    /// It has its own number, so a setting shared with the API cannot raise it.
+    fn worker(
+        source: &impl ConfigurationSource,
+        environment: RuntimeEnvironment,
+    ) -> Result<Self, SettingsError> {
+        let raw_url = source.required("HOOK_DATABASE_URL")?;
+        validate_database_url(environment, &raw_url, "HOOK_DATABASE_URL")?;
+        Ok(Self {
+            url: SecretString::from(raw_url),
+            max_connections: source.parse_or("HOOK_WORKER_DATABASE_MAX_CONNECTIONS", "2")?,
+            min_connections: 0,
+            acquire_timeout: source
+                .positive_duration_seconds("HOOK_DATABASE_ACQUIRE_TIMEOUT_SECONDS", 3)?,
+            statement_timeout: source
+                .positive_duration_seconds("HOOK_DATABASE_STATEMENT_TIMEOUT_SECONDS", 10)?,
+        })
     }
 }
 
@@ -556,16 +721,7 @@ impl AccountsSettings {
         source: &impl ConfigurationSource,
         environment: RuntimeEnvironment,
     ) -> Result<Self, SettingsError> {
-        let public_url = source.url_or("ACCOUNTS_URL", DEFAULT_ACCOUNTS_URL)?;
-        validate_service_origin(environment, &public_url, "ACCOUNTS_URL")?;
-        let api_url = match source.optional("ACCOUNTS_API_URL") {
-            Some(raw) => {
-                let url = parse_url("ACCOUNTS_API_URL", &raw)?;
-                validate_service_origin(environment, &url, "ACCOUNTS_API_URL")?;
-                url
-            }
-            None => public_url.clone(),
-        };
+        let (backend_url, issuer) = accounts_addresses(source, environment)?;
         let app_id = source.value_or("HOOK_APP_ID", "hook");
         validate_app_id("HOOK_APP_ID", &app_id)?;
         let app_secret = source.required_secret("HOOK_APP_SECRET")?;
@@ -591,8 +747,8 @@ impl AccountsSettings {
             return Err(SettingsError::Missing("HOOK_ACCOUNTS_WEBHOOK_SECRET"));
         }
         Ok(Self {
-            public_url,
-            api_url,
+            backend_url,
+            issuer,
             app_id,
             app_secret,
             webhook_secrets,
@@ -609,7 +765,7 @@ impl AccountsSettings {
 /// Variables from the Silicon IAM, Honeycomb and test-environment era, and the
 /// removed telemetry settings, that are no longer read, with what replaced them.
 const OBSOLETE_VARIABLES: &[(&str, &str)] = &[
-    ("HOOK_IAM_BASE_URL", "ACCOUNTS_URL"),
+    ("HOOK_IAM_BASE_URL", ACCOUNTS_BACKEND),
     (
         "HOOK_IAM_ALLOW_INSECURE_LOCAL_HTTP",
         "plain HTTP is allowed for loopback hosts only",
@@ -637,11 +793,11 @@ const OBSOLETE_VARIABLES: &[(&str, &str)] = &[
     ("HOOK_PROVIDER_CONNECT_TIMEOUT_MS", "nothing"),
     (
         "HOOK_ALLOW_LOCAL_AUTH",
-        "access tokens from Silicon Accounts (local stack: ACCOUNTS_URL=http://localhost:9590)",
+        "access tokens from Silicon Accounts (local stack: SILICON_ACCOUNTS_BACKEND_URL=http://localhost:9590)",
     ),
     (
         "HOOK_TING_BASE_URL",
-        "HOOK_TING_URL (delivery through Ting is off unless it is set)",
+        "SILICON_TING_BACKEND_URL (delivery through Ting is off unless it is set)",
     ),
     (
         "HOOK_TEST_DATABASE_URL",
@@ -812,12 +968,22 @@ trait ConfigurationSource {
             .map_err(|error: T::Err| invalid(name, error.to_string()))
     }
 
-    fn url_or(&self, name: &'static str, default: &str) -> Result<Url, SettingsError> {
-        parse_url(name, &self.value_or(name, default))
-    }
-
-    fn required_url(&self, name: &'static str) -> Result<Url, SettingsError> {
-        parse_url(name, &self.required(name)?)
+    /// The address `name` is set to. Refuses a Hook that still has it under a
+    /// former name only ([`RENAMED_ADDRESSES`]).
+    fn address(&self, name: &'static str) -> Result<Option<Url>, SettingsError> {
+        if let Some(value) = self.optional(name) {
+            return parse_url(name, &value).map(Some);
+        }
+        match RENAMED_ADDRESSES
+            .iter()
+            .find(|(former, new)| *new == name && self.optional(former).is_some())
+        {
+            Some((former, _)) => Err(invalid(
+                former,
+                format!("is no longer read; set {name} to the backend's address instead"),
+            )),
+            None => Ok(None),
+        }
     }
 
     fn positive_duration_seconds(
@@ -871,6 +1037,21 @@ impl ConfigurationSource for ProcessEnvironment {
     }
 }
 
+fn bind_addr(source: &impl ConfigurationSource) -> Result<SocketAddr, SettingsError> {
+    source.parse_or("HOOK_BIND_ADDR", "127.0.0.1:8080")
+}
+
+/// PostgreSQL cuts longer names off, which would then name another login.
+fn validate_role_name(name: &'static str, value: &str) -> Result<(), SettingsError> {
+    if value.len() > 63 || value.chars().any(char::is_control) {
+        return Err(invalid(
+            name,
+            "must be a PostgreSQL role name of at most 63 bytes without control characters",
+        ));
+    }
+    Ok(())
+}
+
 fn parse_url(name: &'static str, value: &str) -> Result<Url, SettingsError> {
     let mut url = Url::parse(value).map_err(|error| invalid(name, error.to_string()))?;
     if !url.path().ends_with('/') {
@@ -907,14 +1088,31 @@ fn validate_http_url(
     Ok(())
 }
 
-fn validate_public_base_url(url: &Url) -> Result<(), SettingsError> {
-    if url.path() != "/" {
-        return Err(invalid(
-            "HOOK_PUBLIC_BASE_URL",
-            "must be an origin without a path",
-        ));
-    }
-    Ok(())
+/// The Accounts backend and, when it is known without asking, its issuer. The
+/// backend's address is all a deployment has to set.
+fn accounts_addresses(
+    source: &impl ConfigurationSource,
+    environment: RuntimeEnvironment,
+) -> Result<(Url, Option<String>), SettingsError> {
+    let hosted = parse_url(ACCOUNTS_BACKEND, endpoints::ACCOUNTS_BACKEND)?;
+    let backend = source
+        .address(ACCOUNTS_BACKEND)?
+        .unwrap_or_else(|| hosted.clone());
+    validate_service_origin(environment, &backend, ACCOUNTS_BACKEND)?;
+    let issuer = (backend == hosted).then(|| endpoints::ACCOUNTS_ISSUER.to_owned());
+    Ok((backend, issuer))
+}
+
+/// The Accounts backend from the environment, for tools that need no other
+/// API setting.
+///
+/// # Errors
+///
+/// Returns an error when the configured address is malformed, or is set under
+/// a former name only.
+pub fn accounts_backend_from_env() -> Result<Url, SettingsError> {
+    accounts_addresses(&ProcessEnvironment, RuntimeEnvironment::Development)
+        .map(|(backend, _)| backend)
 }
 
 fn validate_database_url(
@@ -1057,7 +1255,7 @@ fn validate_service_origin(
     if url.query().is_some() || url.fragment().is_some() || url.path() != "/" {
         return Err(invalid(
             name,
-            "must be an origin such as https://accounts.teamofsilicons.com, without a path, query or fragment",
+            "must be an origin such as https://accounts.example.com, without a path, query or fragment",
         ));
     }
     match url.scheme() {
@@ -1126,7 +1324,7 @@ impl FromStr for RuntimeEnvironment {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::{collections::BTreeMap, time::Duration};
 
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use pretty_assertions::assert_eq;
@@ -1135,7 +1333,7 @@ mod tests {
     use super::{
         ApiSettings, ConfigurationSource, MAX_MAINTENANCE_BATCH_SIZE,
         MAX_MAINTENANCE_BATCHES_PER_CYCLE, MigrationSettings, RuntimeEnvironment, SettingsError,
-        WorkerProcessSettings,
+        TrustedProxies, WorkerProcessSettings,
     };
 
     struct TestEnvironment(BTreeMap<&'static str, String>);
@@ -1162,8 +1360,8 @@ mod tests {
         let mut values = base_environment(environment);
         values.extend([
             (
-                "HOOK_PUBLIC_BASE_URL",
-                "https://api.hook.teamofsilicons.com".to_owned(),
+                "SILICON_HOOK_BACKEND_URL",
+                "https://backend.hook.teamofsilicons.com".to_owned(),
             ),
             ("HOOK_ENCRYPTION_KEYS", format!("1:{encryption_key}")),
             ("HOOK_ENCRYPTION_CURRENT_VERSION", "1".to_owned()),
@@ -1207,20 +1405,28 @@ mod tests {
         let settings = ApiSettings::load(&valid_api_environment("production"))?;
 
         assert_eq!(settings.process.environment, RuntimeEnvironment::Production);
+        assert_eq!(settings.process.threads, 2);
+        assert_eq!(settings.database.max_connections.get(), 5);
+        assert_eq!(settings.shutdown.timeout, Duration::from_secs(25));
+        assert_eq!(settings.shutdown.drain, Duration::from_secs(5));
         assert_eq!(settings.crypto.encryption_keys.len(), 1);
         assert_eq!(settings.accounts.app_id, "hook");
         assert_eq!(
-            settings.accounts.issuer(),
-            "https://accounts.teamofsilicons.com"
+            settings.accounts.backend_origin(),
+            "https://backend.accounts.teamofsilicons.com"
         );
-        assert_eq!(settings.accounts.api_origin(), settings.accounts.issuer());
+        assert_eq!(
+            settings.accounts.issuer.as_deref(),
+            Some("https://accounts.teamofsilicons.com"),
+            "tokens keep their issuer whatever address the backend has"
+        );
         assert_eq!(settings.accounts.webhook_secrets.len(), 1);
         assert!(
             settings.ting.base_url.is_none(),
-            "Ting is off unless HOOK_TING_URL is set"
+            "Ting is off unless its address is set"
         );
-        assert!(settings.obsolete_variables.is_empty());
-        assert_eq!(settings.server.trusted_proxy_hops, 0);
+        assert_eq!(settings.obsolete_variables, Vec::<String>::new());
+        assert_eq!(settings.server.trusted_proxies, TrustedProxies::Counted(0));
         assert_eq!(settings.policy.log_retention.as_secs(), 14 * 86_400);
         let debug = format!("{settings:?}");
         assert!(!debug.contains("production-secret-value"));
@@ -1230,27 +1436,98 @@ mod tests {
     }
 
     #[test]
-    fn local_stack_uses_loopback_http_with_a_separate_api_origin() -> Result<(), SettingsError> {
+    fn local_stack_uses_loopback_http() -> Result<(), SettingsError> {
         let mut environment = valid_api_environment("development");
-        environment
-            .0
-            .insert("ACCOUNTS_URL", "http://localhost:9590".to_owned());
-        environment
-            .0
-            .insert("ACCOUNTS_API_URL", "http://127.0.0.1:9589".to_owned());
+        environment.0.insert(
+            "SILICON_ACCOUNTS_BACKEND_URL",
+            "http://127.0.0.1:9589".to_owned(),
+        );
         environment.0.remove("HOOK_ACCOUNTS_WEBHOOK_SECRET");
-        environment
-            .0
-            .insert("HOOK_TING_URL", "http://127.0.0.1:4202".to_owned());
+        environment.0.insert(
+            "SILICON_TING_BACKEND_URL",
+            "http://127.0.0.1:4202".to_owned(),
+        );
         let settings = ApiSettings::load(&environment)?;
-        assert_eq!(settings.accounts.issuer(), "http://localhost:9590");
-        assert_eq!(settings.accounts.api_origin(), "http://127.0.0.1:9589");
+        assert_eq!(settings.accounts.backend_origin(), "http://127.0.0.1:9589");
+        assert_eq!(settings.accounts.issuer, None, "read from the backend");
         assert!(settings.accounts.webhook_secrets.is_empty());
         assert_eq!(
             settings.ting.base_url.as_ref().map(url::Url::as_str),
             Some("http://127.0.0.1:4202/")
         );
         assert_eq!(settings.ting.app_id, super::DEFAULT_TING_APP_ID);
+        Ok(())
+    }
+
+    #[test]
+    fn the_accounts_backend_is_the_only_address_a_deployment_sets() -> Result<(), SettingsError> {
+        let accounts = |backend: &str| {
+            let mut environment = valid_api_environment("production");
+            environment
+                .0
+                .insert("SILICON_ACCOUNTS_BACKEND_URL", backend.to_owned());
+            ApiSettings::load(&environment)
+                .map(|settings| (settings.accounts.backend_origin(), settings.accounts.issuer))
+        };
+        assert_eq!(
+            accounts("https://backend.accounts.teamofsilicons.com/")?,
+            (
+                "https://backend.accounts.teamofsilicons.com".to_owned(),
+                Some("https://accounts.teamofsilicons.com".to_owned())
+            )
+        );
+        assert_eq!(
+            accounts("https://accounts-api.example.com")?,
+            ("https://accounts-api.example.com".to_owned(), None),
+            "another Accounts names its own issuer"
+        );
+        assert!(accounts("http://accounts.example.com").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn the_hook_address_is_an_origin() -> Result<(), SettingsError> {
+        let mut environment = valid_api_environment("production");
+        assert_eq!(
+            ApiSettings::load(&environment)?
+                .server
+                .public_base_url
+                .as_str(),
+            "https://backend.hook.teamofsilicons.com/"
+        );
+        environment.0.insert(
+            "SILICON_HOOK_BACKEND_URL",
+            "https://hooks.example.com/path".to_owned(),
+        );
+        assert_eq!(
+            rejected(&environment).map(|(name, _)| name),
+            Some("SILICON_HOOK_BACKEND_URL")
+        );
+        environment.0.remove("SILICON_HOOK_BACKEND_URL");
+        assert_eq!(
+            rejected(&environment),
+            Some(("SILICON_HOOK_BACKEND_URL", "missing".to_owned()))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn an_address_under_its_former_name_stops_the_start() -> Result<(), SettingsError> {
+        for (former, new) in super::RENAMED_ADDRESSES {
+            let mut environment = valid_api_environment("production");
+            let address = environment
+                .0
+                .remove(new)
+                .unwrap_or_else(|| "https://service.example.com".to_owned());
+            environment.0.insert(former, address.clone());
+            let (name, reason) = rejected(&environment).unwrap_or_default();
+            assert_eq!(name, *former);
+            assert!(reason.contains(new), "{reason}");
+            // Left beside the new name, for going back to an earlier build, it
+            // changes nothing.
+            environment.0.insert(new, address);
+            ApiSettings::load(&environment)?;
+        }
         Ok(())
     }
 
@@ -1279,31 +1556,31 @@ mod tests {
         for (environment, name, value, reason) in [
             (
                 "development",
-                "ACCOUNTS_URL",
+                "SILICON_ACCOUNTS_BACKEND_URL",
                 "http://accounts.example.com",
                 "loopback",
             ),
             (
                 "production",
-                "ACCOUNTS_URL",
+                "SILICON_ACCOUNTS_BACKEND_URL",
                 "http://localhost:9590",
                 "HTTPS",
             ),
             (
                 "development",
-                "ACCOUNTS_URL",
+                "SILICON_ACCOUNTS_BACKEND_URL",
                 "https://accounts.example.com/v1",
                 "origin",
             ),
             (
                 "development",
-                "ACCOUNTS_API_URL",
+                "SILICON_ACCOUNTS_BACKEND_URL",
                 "https://user:pass@accounts.example.com",
                 "credentials",
             ),
             (
                 "development",
-                "HOOK_TING_URL",
+                "SILICON_TING_BACKEND_URL",
                 "http://ting.example.com",
                 "loopback",
             ),
@@ -1404,13 +1681,11 @@ mod tests {
         );
         let settings = ApiSettings::load(&environment)?;
         assert_eq!(settings.obsolete_variables.len(), 3);
-        assert!(
-            settings
-                .obsolete_variables
-                .iter()
-                .any(|line| line
-                    .starts_with("HOOK_IAM_BASE_URL is no longer read; use ACCOUNTS_URL"))
-        );
+        assert!(settings.obsolete_variables.iter().any(|line| {
+            line.starts_with(
+                "HOOK_IAM_BASE_URL is no longer read; use SILICON_ACCOUNTS_BACKEND_URL",
+            )
+        }));
         assert!(settings.ting.base_url.is_none());
         Ok(())
     }
@@ -1438,7 +1713,7 @@ mod tests {
         let mut environment = valid_worker_environment("production");
         environment
             .0
-            .insert("HOOK_PUBLIC_BASE_URL", "not a URL".to_owned());
+            .insert("SILICON_HOOK_BACKEND_URL", "not a URL".to_owned());
         environment
             .0
             .insert("HOOK_ENCRYPTION_KEYS", "not-a-keyring".to_owned());
@@ -1446,9 +1721,51 @@ mod tests {
             .0
             .insert("HOOK_CURSOR_SIGNING_KEY", "not-a-key".to_owned());
         environment.0.insert("HOOK_APP_SECRET", String::new());
+        environment
+            .0
+            .insert("HOOK_DATABASE_MAX_CONNECTIONS", "5".to_owned());
 
         let settings = WorkerProcessSettings::load(&environment)?;
         assert_eq!(settings.process.environment, RuntimeEnvironment::Production);
+        assert_eq!(settings.database.max_connections.get(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn stopping_has_one_deadline_that_includes_the_drain() -> Result<(), SettingsError> {
+        let mut environment = valid_worker_environment("production");
+        environment
+            .0
+            .insert("HOOK_SHUTDOWN_TIMEOUT_SECONDS", "4".to_owned());
+        let settings = WorkerProcessSettings::load(&environment)?;
+        assert_eq!(settings.shutdown.drain, Duration::ZERO);
+        environment
+            .0
+            .insert("HOOK_SHUTDOWN_DRAIN_SECONDS", "4".to_owned());
+        assert!(matches!(
+            WorkerProcessSettings::load(&environment),
+            Err(SettingsError::Invalid {
+                name: "HOOK_SHUTDOWN_DRAIN_SECONDS",
+                ..
+            })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn the_grants_need_two_different_logins() -> Result<(), SettingsError> {
+        let mut environment = valid_migration_environment("production");
+        let settings = MigrationSettings::load(&environment)?;
+        assert_eq!(settings.roles.api, "silicon_hook_api");
+        assert_eq!(settings.roles.worker, "silicon_hook_worker");
+        environment
+            .0
+            .insert("HOOK_WORKER_DATABASE_ROLE", "silicon_hook_api".to_owned());
+        assert!(MigrationSettings::load(&environment).is_err());
+        environment
+            .0
+            .insert("HOOK_WORKER_DATABASE_ROLE", "w".repeat(64));
+        assert!(MigrationSettings::load(&environment).is_err());
         Ok(())
     }
 
@@ -1488,6 +1805,97 @@ mod tests {
             MigrationSettings::load(&migration),
             Err(SettingsError::Missing("HOOK_MIGRATOR_DATABASE_URL"))
         ));
+    }
+
+    #[test]
+    fn trusted_networks_win_over_counted_proxies_and_must_be_networks() -> Result<(), SettingsError>
+    {
+        let mut environment = valid_api_environment("production");
+        environment
+            .0
+            .insert("HOOK_TRUSTED_PROXY_HOPS", "1".to_owned());
+        let mut trusted = |value: &str| {
+            environment
+                .0
+                .insert("TRUSTED_PROXY_NETWORKS", value.to_owned());
+            ApiSettings::load(&environment).map(|settings| settings.server.trusted_proxies)
+        };
+        assert_eq!(trusted("  ")?, TrustedProxies::Counted(1));
+        let networks = trusted("10.0.0.0/16, 2001:db8::/32,192.0.2.7")?;
+        assert_eq!(
+            networks,
+            TrustedProxies::Networks(vec![
+                ipnet::Ipv4Net::new([10, 0, 0, 0].into(), 16)
+                    .map_err(|error| super::invalid("test", error.to_string()))?
+                    .into(),
+                ipnet::Ipv6Net::new([0x2001, 0xdb8, 0, 0, 0, 0, 0, 0].into(), 32)
+                    .map_err(|error| super::invalid("test", error.to_string()))?
+                    .into(),
+                std::net::IpAddr::from([192, 0, 2, 7]).into(),
+            ])
+        );
+        for wrong in [
+            "10.0.0.0/33",
+            "balancer",
+            "10.0.0.0/16,",
+            "10.0.0.0/16 10.1.0.0/16",
+            "0.0.0.0/0",
+            "::/0",
+            "::ffff:10.0.0.0/112",
+        ] {
+            assert!(
+                matches!(
+                    trusted(wrong),
+                    Err(SettingsError::Invalid {
+                        name: "TRUSTED_PROXY_NETWORKS",
+                        ..
+                    })
+                ),
+                "{wrong}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn what_stands_in_front_of_hook_has_to_be_named() -> Result<(), SettingsError> {
+        let mut environment = valid_api_environment("production");
+        environment.0.remove("HOOK_TRUSTED_PROXY_HOPS");
+        environment
+            .0
+            .insert("TRUSTED_PROXY_NETWORKS", String::new());
+        let forgotten = ApiSettings::load(&environment)?.require_named_proxies();
+        assert!(forgotten.is_err_and(|error| {
+            let error = error.to_string();
+            error.contains("TRUSTED_PROXY_NETWORKS") && error.contains("HOOK_TRUSTED_PROXY_HOPS")
+        }));
+        environment
+            .0
+            .insert("HOOK_TRUSTED_PROXY_HOPS", "0".to_owned());
+        ApiSettings::load(&environment)?.require_named_proxies()?;
+        environment.0.remove("HOOK_TRUSTED_PROXY_HOPS");
+        environment
+            .0
+            .insert("TRUSTED_PROXY_NETWORKS", "10.0.0.0/16".to_owned());
+        ApiSettings::load(&environment)?.require_named_proxies()
+    }
+
+    #[test]
+    fn every_login_accepts_the_certificate_file_of_the_pods() -> Result<(), SettingsError> {
+        const ADDRESS: &str = "postgres://hook:secret@db.internal/hook?sslmode=verify-full&sslrootcert=/certificates/rds.pem";
+        let mut environment = valid_api_environment("production");
+        environment
+            .0
+            .insert("HOOK_DATABASE_URL", ADDRESS.to_owned());
+        environment
+            .0
+            .insert("HOOK_MIGRATOR_DATABASE_URL", ADDRESS.to_owned());
+        ApiSettings::load(&environment)?;
+        WorkerProcessSettings::load(&environment)?;
+        MigrationSettings::load(&environment)?;
+        // The driver knows both names, and this address chooses the file itself.
+        assert!(ADDRESS.parse::<sqlx::postgres::PgConnectOptions>().is_ok());
+        Ok(())
     }
 
     #[test]

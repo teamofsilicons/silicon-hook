@@ -15,10 +15,13 @@ pub mod application;
 pub mod config;
 pub mod delivery;
 pub mod domain;
+pub mod endpoints;
 pub mod error;
+pub mod health;
 pub mod infrastructure;
 pub mod logging;
 pub mod request_context;
+pub mod runtime;
 pub mod shutdown;
 pub mod worker;
 

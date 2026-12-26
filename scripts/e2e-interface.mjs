@@ -10,7 +10,7 @@ import { once } from "node:events";
 
 const requireWeb = createRequire(new URL("../web/package.json", import.meta.url));
 const { chromium } = requireWeb("@playwright/test");
-const api = new URL(process.env.HOOK_INTERFACE_API ?? "https://api.hook.teamofsilicons.com").origin;
+const api = new URL(process.env.HOOK_INTERFACE_API ?? process.env.SILICON_HOOK_BACKEND_URL ?? "https://backend.hook.teamofsilicons.com").origin;
 let input = "";
 for await (const part of process.stdin) input += part;
 const { access_token: token, silicon_uuid: silicon, refused_tokens: refused = [], expect_ting_acceptance: expectTing } = JSON.parse(input);
