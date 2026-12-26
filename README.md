@@ -210,7 +210,6 @@ a scratch home), and leaves nothing running.
 
 ```bash
 cargo fmt --all -- --check
-cargo check --workspace --locked --all-targets --all-features
 cargo clippy --workspace --locked --all-targets --all-features -- -D warnings
 HOOK_TEST_POSTGRES_URL=postgres://postgres@127.0.0.1:5432/postgres \
   cargo test --workspace --locked --all-targets --all-features
@@ -224,6 +223,15 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 
 Database tests create and drop their own database and runtime roles on the
 server `HOOK_TEST_POSTGRES_URL` names (an administrator URL) and skip, saying
-why, without it. The same gates run in `.github/workflows/ci.yml`, on `main` and on
-pull requests that are not drafts. Releases are
-built by `.github/workflows/release.yml` ([releases](docs/releases.md)).
+why, without it. On GitHub they fail instead of skipping.
+
+Every pull request, drafts too, and every commit on `main` runs them:
+
+- `.github/workflows/rust.yml`: everything above except the documentation website
+- `.github/workflows/backend.yml`: builds the image and runs all backend tests against it
+  (`deploy/pods/test.sh`). On `main` it can also bring the image live, once that is switched on. It is
+  the shared file that `DEPLOYS.md` in `teamofsilicons/silicon-infrastructure` explains
+- `.github/workflows/web.yml`: the web console and the documentation website, only when something they
+  are built from changed
+
+Releases are built by `.github/workflows/release.yml` ([releases](docs/releases.md)).

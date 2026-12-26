@@ -1,0 +1,76 @@
+name: Web
+
+# The web console and the documentation website, when something they are built from changes.
+# The jobs run one after the other. rust.yml and backend.yml check everything else.
+on:
+  pull_request:
+    paths: &website
+      - web/**
+      - docs-site/**
+      # What the documentation website shows
+      - docs/**
+      - openapi.yaml
+      - crates/client/Cargo.toml
+      - .github/workflows/web.yml
+      # Notes for developers
+      - "!web/*.md"
+      - "!docs-site/*.md"
+  push:
+    branches: [main]
+    paths: *website
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    name: Documentation website
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - name: Get the project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Install the locked dependencies
+        run: npm ci --prefix docs-site
+      - name: Build the website
+        run: npm run build --prefix docs-site
+      - name: Check every page's links and anchors
+        run: npm run check --prefix docs-site
+
+  console:
+    name: Web console and Accounts session
+    # After the other job, also when that one failed: this one says something else.
+    needs: docs
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04-arm
+    container: node:26-trixie
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Get the project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Node brings no corepack any more. It gets the pnpm that package.json names.
+      - name: Install the pinned package manager
+        run: npm install --global corepack@0.37.0 && corepack enable
+      - name: Install the locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Check types and lint
+        run: pnpm typecheck && pnpm lint
+      - name: Check Accounts session security
+        run: pnpm test
+      - name: Build the web console
+        run: NEXT_OUTPUT=standalone pnpm build
