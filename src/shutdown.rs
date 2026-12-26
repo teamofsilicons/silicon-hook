@@ -1,29 +1,48 @@
 //! Cross-platform graceful-shutdown coordination.
 
-/// Waits for `SIGINT` or `SIGTERM`.
-pub async fn signal() {
-    let ctrl_c = async {
-        if let Err(error) = tokio::signal::ctrl_c().await {
-            tracing::error!(?error, "failed to install SIGINT handler");
-        }
-    };
+#[cfg(unix)]
+use tokio::signal::unix::{Signal, SignalKind, signal};
 
+/// The signals that ask a process to stop.
+///
+/// They count from the moment this value exists. A process that is the first in
+/// its container ignores `SIGTERM` until somebody listens for it, so create this
+/// before the first connection is opened.
+#[derive(Debug)]
+pub struct StopSignal {
     #[cfg(unix)]
-    let terminate = async {
-        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-            Ok(mut signal) => {
-                signal.recv().await;
-            }
-            Err(error) => tracing::error!(?error, "failed to install SIGTERM handler"),
-        }
-    };
+    interrupt: Signal,
+    #[cfg(unix)]
+    terminate: Signal,
+}
 
-    #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
-
-    tokio::select! {
-        () = ctrl_c => {},
-        () = terminate => {},
+impl StopSignal {
+    /// Starts listening for `SIGINT` and `SIGTERM`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the operating system refuses the listener.
+    pub fn listen() -> std::io::Result<Self> {
+        #[cfg(unix)]
+        return Ok(Self {
+            interrupt: signal(SignalKind::interrupt())?,
+            terminate: signal(SignalKind::terminate())?,
+        });
+        #[cfg(not(unix))]
+        return Ok(Self {});
     }
-    tracing::info!("shutdown signal received");
+
+    /// Waits until the process is asked to stop.
+    pub async fn wait(&mut self) {
+        #[cfg(unix)]
+        tokio::select! {
+            _ = self.interrupt.recv() => {},
+            _ = self.terminate.recv() => {},
+        }
+        #[cfg(not(unix))]
+        if let Err(error) = tokio::signal::ctrl_c().await {
+            tracing::error!(?error, "failed to listen for the stop signal");
+        }
+        tracing::info!("shutdown signal received");
+    }
 }

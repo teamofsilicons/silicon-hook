@@ -3,9 +3,10 @@
 use std::time::Duration;
 
 use time::OffsetDateTime;
-use tokio::sync::watch;
+use tokio::{sync::watch, time::Instant};
 
 use super::adapter::{DeliveryError, FIRST_PROOF_PAUSE, TingAdapter};
+use crate::health::Readiness;
 use crate::infrastructure::{
     postgres::{PostgresStore, StoreError, TingOutboxClaim, TingSendFailure},
     ting::TingError,
@@ -134,30 +135,52 @@ fn failure(error: &TingError) -> TingSendFailure {
     }
 }
 
-/// Runs the queue until shutdown. Cancellation leaves reclaimable leases.
-pub async fn run(publisher: Publisher, interval: Duration, mut shutdown: watch::Receiver<bool>) {
+/// Runs the queue until `stop` holds a moment. From then on it no longer waits
+/// for the next interval, sends what is queued, and starts no send after that
+/// moment. A send that has started is always finished: cutting it off between
+/// Ting's answer and the record of it would send the event a second time.
+///
+/// Nothing is sent before `readiness` has proven the database once.
+pub async fn run(
+    publisher: Publisher,
+    interval: Duration,
+    readiness: Readiness,
+    mut stop: watch::Receiver<Option<Instant>>,
+) {
     let mut ticks = tokio::time::interval(interval);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
-            () = wait_for_shutdown(&mut shutdown) => break,
+            biased;
+            () = stopped(&mut stop) => break,
             _ = ticks.tick() => {
-                tokio::select! {
-                    () = wait_for_shutdown(&mut shutdown) => break,
-                    result = publisher.publish_one() => {
-                        if let Err(error) = result {
-                            tracing::warn!(error_code=error.diagnostic_code(), "Ting publication storage unavailable");
-                        }
-                    }
+                if readiness.is_proven() || readiness.check().await.is_ok() {
+                    publish(&publisher).await;
                 }
             }
         }
     }
+    let last_start = *stop.borrow();
+    while readiness.is_proven()
+        && last_start.is_some_and(|last_start| Instant::now() < last_start)
+        && publish(&publisher).await
+    {}
 }
 
-async fn wait_for_shutdown(shutdown: &mut watch::Receiver<bool>) {
-    while !*shutdown.borrow_and_update() {
-        if shutdown.changed().await.is_err() {
+/// Publishes one claim and says whether there may be another.
+async fn publish(publisher: &Publisher) -> bool {
+    publisher.publish_one().await.unwrap_or_else(|error| {
+        tracing::warn!(
+            error_code = error.diagnostic_code(),
+            "Ting publication storage unavailable"
+        );
+        false
+    })
+}
+
+async fn stopped(stop: &mut watch::Receiver<Option<Instant>>) {
+    while stop.borrow_and_update().is_none() {
+        if stop.changed().await.is_err() {
             break;
         }
     }

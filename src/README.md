@@ -4,10 +4,11 @@ Last updated: 2026-12-26
 
 ## What this is
 
-The server behind Hook: one Rust crate, `silicon-hook`, that builds four programs.
+The server behind Hook: one Rust crate, `silicon-hook`, that builds five programs.
 
 | Program | What it does |
 | --- | --- |
+| `hook-server` | The one program in the container image: `serve`, `worker` and `migrate` do what the next three programs do. [Hook as pods](../deploy/pods/README.md) explains the differences. |
 | `hook-api` | Receives webhooks, serves the API, and sends accepted events to Ting. |
 | `hook-worker` | Deletes what is past its keeping time. |
 | `hook-migrate` | Creates and updates the database tables. `link-identities` links pre-1.0 identities. |
@@ -46,19 +47,23 @@ new ids, new custodians, sign-outs and deleted accounts.
 Other addresses: `/healthz` (running), `/readyz` (database, permissions and delivery),
 `/api/version` and `/api/contracts` (API versions).
 
+**Several copies run at once** and share only the database. Each event is sent by one copy, one
+worker cleans up at a time, and all copies share one count of lookups at Silicon Accounts
+(`infrastructure/postgres/lookup_budget.rs`). `health.rs` decides what `/readyz` answers.
+
 The folders depend on each other in one direction: `domain` (rules, no network or database),
 `application` (the steps), `infrastructure` (PostgreSQL, Accounts, Ting), `api` and `worker`.
 
 ## Run and test
 
-You need Rust 1.98 and PostgreSQL 16. Copy `.env.example` to `.env` and set
+You need Rust 1.98 and PostgreSQL 18. Copy `.env.example` to `.env` and set
 `HOOK_APP_SECRET`.
 
 ```sh
 docker compose up -d postgres
-cargo run --bin hook-migrate
-cargo run --bin hook-api
-cargo run --bin hook-worker
+cargo run --bin hook-server migrate
+cargo run --bin hook-server serve
+HOOK_BIND_ADDR=127.0.0.1:8081 cargo run --bin hook-server worker
 ```
 
 ```sh
@@ -84,7 +89,9 @@ address the server uses.
 | `SILICON_TING_BACKEND_URL` | Ting's backend. Without it, delivery is off |
 | `HOOK_DATABASE_URL` | PostgreSQL, with a separate user for the API and the worker |
 | `HOOK_ENCRYPTION_KEYS` | Encrypts the signing secrets in the database |
-| `HOOK_TRUSTED_PROXY_HOPS` | How many proxies in front of Hook add the sender's address |
+| `TRUSTED_PROXY_NETWORKS` | The networks of the load balancers in front of Hook. Only they may name the sender of a webhook |
+| `HOOK_TRUSTED_PROXY_HOPS` | Without those networks: how many proxies in front of Hook add the sender's address |
+| `HOOK_THREADS` | How many threads `hook-server` uses. Default 2 |
 
 ## Where data is kept
 
@@ -98,8 +105,14 @@ can be restored for 45 days.
 - A webhook with a bad signature also gets `200`. It is kept apart and never delivered.
 - The key in the URL picks the hook. The Silicon's id in the URL may be an older one.
 - API calls need Silicon Accounts to be up. Receiving webhooks does not.
-- `/readyz` fails when a database permission is missing. After a migration, run
+- `/readyz` fails when a database permission is missing. `hook-server migrate` gives the
+  permissions itself. After the older `hook-migrate`, run
   [grant-runtime.sql](../deploy/postgres/README.md) again.
 - Hook does not start when an address is set only under its name from before December 2026.
 - Losing `HOOK_ENCRYPTION_KEYS` makes every saved signing secret unreadable.
-- An older program refuses a newer database, so going back can mean restoring a backup.
+- A program works with a database that a newer version has changed. Hook 1.1.4 and older don't,
+  so going back that far can mean restoring a backup.
+- After `SIGTERM` the server still accepts requests for five seconds, while `/readyz` already
+  says 503. Set `HOOK_SHUTDOWN_DRAIN_SECONDS=0` if that is in your way.
+- All requests of one process share `HOOK_CONCURRENCY_LIMIT` (48). Before December 2026 each
+  address had a limit of its own.

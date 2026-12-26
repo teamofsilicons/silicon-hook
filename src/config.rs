@@ -3,13 +3,14 @@
 use std::{
     collections::BTreeMap,
     env, fmt,
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     num::{NonZeroU16, NonZeroU32, NonZeroUsize},
     str::FromStr,
     time::Duration,
 };
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use ipnet::IpNet;
 use secrecy::{ExposeSecret as _, SecretString};
 use thiserror::Error;
 use url::Url;
@@ -40,6 +41,17 @@ const MAX_KEYRING_ENTRIES: usize = 16;
 const MAX_MAINTENANCE_BATCH_SIZE: usize = 10_000;
 const MAX_MAINTENANCE_BATCHES_PER_CYCLE: u16 = 1_000;
 const MAX_TRUSTED_PROXY_HOPS: u8 = 8;
+/// Set by the infrastructure for every app.
+const TRUSTED_NETWORKS: &str = "TRUSTED_PROXY_NETWORKS";
+const MAX_THREADS: usize = 64;
+/// Requests one copy works on at the same time. A request with the largest
+/// webhook body holds about four copies of its 1 MiB while it is stored, so 48
+/// of them stay under 200 MiB: a copy then fits a 256 MiB limit even at its
+/// worst. More would not be faster, because they share few database connections.
+const DEFAULT_CONCURRENCY_LIMIT: &str = "48";
+/// Database logins the grants are written for, unless a setting names others.
+const DEFAULT_API_ROLE: &str = "silicon_hook_api";
+const DEFAULT_WORKER_ROLE: &str = "silicon_hook_worker";
 
 /// Fully validated settings required by the HTTP API process.
 #[derive(Clone, Debug)]
@@ -73,6 +85,9 @@ pub struct WorkerProcessSettings {
     pub shutdown: ShutdownSettings,
     /// Runtime PostgreSQL pool settings.
     pub database: DatabaseSettings,
+    /// Where `hook-server worker` answers `/healthz` and `/readyz`. The separate
+    /// `hook-worker` program listens nowhere.
+    pub bind_addr: SocketAddr,
     /// Retention maintenance policy.
     pub maintenance: MaintenanceSettings,
 }
@@ -134,6 +149,17 @@ pub struct MigrationSettings {
     pub process: ProcessSettings,
     /// Privileged migration pool settings.
     pub database: DatabaseSettings,
+    /// Database logins that receive the runtime grants after a migration.
+    pub roles: RuntimeRoleNames,
+}
+
+/// Names of the two restricted database logins.
+#[derive(Clone, Debug)]
+pub struct RuntimeRoleNames {
+    /// Login of the HTTP API (`HOOK_API_DATABASE_ROLE`).
+    pub api: String,
+    /// Login of the retention worker (`HOOK_WORKER_DATABASE_ROLE`).
+    pub worker: String,
 }
 
 /// Settings shared by all executable process boundaries.
@@ -143,13 +169,20 @@ pub struct ProcessSettings {
     pub environment: RuntimeEnvironment,
     /// Structured tracing filter.
     pub log_filter: String,
+    /// Threads that `hook-server` works with (`HOOK_THREADS`). A container sees
+    /// every processor of its host, so the number is a setting and not a guess.
+    pub threads: usize,
 }
 
-/// Graceful shutdown deadline shared by long-running processes.
+/// Graceful shutdown policy shared by long-running processes.
 #[derive(Clone, Copy, Debug)]
 pub struct ShutdownSettings {
-    /// Maximum time allowed for in-flight work to stop.
+    /// The one deadline for everything that stopping includes, counted from the
+    /// signal.
     pub timeout: Duration,
+    /// How long the API still accepts requests after the signal, while `/readyz`
+    /// already says 503, so the load balancer can stop sending first.
+    pub drain: Duration,
 }
 
 /// Deployment environment used to enforce unsafe-development feature gates.
@@ -186,11 +219,69 @@ pub struct ServerSettings {
     pub max_management_body_bytes: usize,
     /// Maximum concurrent in-flight requests per replica.
     pub concurrency_limit: usize,
-    /// Number of trusted reverse proxies that append `X-Forwarded-For`.
-    ///
-    /// Zero means the TCP peer address is the client. With `n` trusted hops,
-    /// the client is the `n`-th address from the right of the header.
-    pub trusted_proxy_hops: u8,
+    /// Whom Hook believes about the sender of a webhook.
+    pub trusted_proxies: TrustedProxies,
+}
+
+/// Whose `X-Forwarded-For` header names the sender of a webhook.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TrustedProxies {
+    /// This many proxies in front of Hook each append one address. Zero means
+    /// the TCP peer address is the sender. With `n` proxies, the sender is the
+    /// `n`-th address from the right of the header.
+    Counted(u8),
+    /// The proxies have an address in one of these networks. The sender is the
+    /// last address in the header that is in none of them.
+    Networks(Vec<IpNet>),
+}
+
+impl TrustedProxies {
+    /// `TRUSTED_PROXY_NETWORKS` if it is set, else `HOOK_TRUSTED_PROXY_HOPS`.
+    fn load(source: &impl ConfigurationSource) -> Result<Self, SettingsError> {
+        if let Some(networks) = source.optional(TRUSTED_NETWORKS) {
+            return networks
+                .split(',')
+                .map(|network| trusted_network(network.trim()))
+                .collect::<Result<_, _>>()
+                .map(Self::Networks);
+        }
+        let hops: u8 = source.parse_or("HOOK_TRUSTED_PROXY_HOPS", "0")?;
+        if hops > MAX_TRUSTED_PROXY_HOPS {
+            return Err(invalid(
+                "HOOK_TRUSTED_PROXY_HOPS",
+                format!("must be between 0 and {MAX_TRUSTED_PROXY_HOPS}"),
+            ));
+        }
+        Ok(Self::Counted(hops))
+    }
+}
+
+fn trusted_network(value: &str) -> Result<IpNet, SettingsError> {
+    let network = value
+        .parse::<IpNet>()
+        .or_else(|_| value.parse::<IpAddr>().map(IpNet::from))
+        .map_err(|_| {
+            invalid(
+                TRUSTED_NETWORKS,
+                format!(
+                    "'{value}' is not a network; write networks like 10.0.0.0/16 or 2001:db8::/32, separated by commas"
+                ),
+            )
+        })?;
+    if network.prefix_len() == 0 {
+        return Err(invalid(
+            TRUSTED_NETWORKS,
+            format!("'{value}' is every address, so any sender could pretend to be another one"),
+        ));
+    }
+    // Hook compares IPv4 addresses as IPv4, so such a network would never match.
+    if matches!(network, IpNet::V6(v6) if v6.addr().to_ipv4_mapped().is_some()) {
+        return Err(invalid(
+            TRUSTED_NETWORKS,
+            format!("'{value}' is IPv4 written as IPv6; write it like 10.0.0.0/16"),
+        ));
+    }
+    Ok(network)
 }
 
 /// PostgreSQL connection-pool policy.
@@ -371,13 +462,15 @@ impl WorkerProcessSettings {
         let process = ProcessSettings::load(source, "silicon_hook=info")?;
         let environment = process.environment;
         let shutdown = ShutdownSettings::load(source)?;
-        let database = DatabaseSettings::runtime(source, environment)?;
+        let database = DatabaseSettings::worker(source, environment)?;
+        let bind_addr = bind_addr(source)?;
         let maintenance = MaintenanceSettings::load(source)?;
 
         Ok(Self {
             process,
             shutdown,
             database,
+            bind_addr,
             maintenance,
         })
     }
@@ -408,7 +501,23 @@ impl MigrationSettings {
             statement_timeout: source
                 .positive_duration_seconds("HOOK_MIGRATION_STATEMENT_TIMEOUT_SECONDS", 300)?,
         };
-        Ok(Self { process, database })
+        let roles = RuntimeRoleNames {
+            api: source.value_or("HOOK_API_DATABASE_ROLE", DEFAULT_API_ROLE),
+            worker: source.value_or("HOOK_WORKER_DATABASE_ROLE", DEFAULT_WORKER_ROLE),
+        };
+        validate_role_name("HOOK_API_DATABASE_ROLE", &roles.api)?;
+        validate_role_name("HOOK_WORKER_DATABASE_ROLE", &roles.worker)?;
+        if roles.api == roles.worker {
+            return Err(invalid(
+                "HOOK_WORKER_DATABASE_ROLE",
+                "must differ from HOOK_API_DATABASE_ROLE: the two logins have different rights",
+            ));
+        }
+        Ok(Self {
+            process,
+            database,
+            roles,
+        })
     }
 }
 
@@ -420,23 +529,34 @@ impl ProcessSettings {
         let environment = source.parse_or("HOOK_ENVIRONMENT", "development")?;
         let log_filter = source.value_or("HOOK_LOG_FILTER", default_log_filter);
         validate_log_filter(&log_filter)?;
+        let threads = source.parse_or("HOOK_THREADS", "2")?;
+        validate_positive_at_most("HOOK_THREADS", threads, MAX_THREADS)?;
         Ok(Self {
             environment,
             log_filter,
+            threads,
         })
     }
 }
 
 impl ShutdownSettings {
     fn load(source: &impl ConfigurationSource) -> Result<Self, SettingsError> {
-        Ok(Self {
-            timeout: source.bounded_duration_seconds(
-                "HOOK_SHUTDOWN_TIMEOUT_SECONDS",
-                30,
-                1,
-                300,
-            )?,
-        })
+        let timeout =
+            source.bounded_duration_seconds("HOOK_SHUTDOWN_TIMEOUT_SECONDS", 25, 1, 300)?;
+        // A fifth of the deadline: 5 of the usual 25 seconds.
+        let drain = source.bounded_duration_seconds(
+            "HOOK_SHUTDOWN_DRAIN_SECONDS",
+            timeout.as_secs() / 5,
+            0,
+            300,
+        )?;
+        if drain >= timeout {
+            return Err(invalid(
+                "HOOK_SHUTDOWN_DRAIN_SECONDS",
+                "must be lower than HOOK_SHUTDOWN_TIMEOUT_SECONDS, which includes it",
+            ));
+        }
+        Ok(Self { timeout, drain })
     }
 }
 
@@ -469,18 +589,12 @@ impl ServerSettings {
             MAX_MANAGEMENT_BODY_BYTES,
             MAX_MANAGEMENT_BODY_BYTES,
         )?;
-        let concurrency_limit = source.parse_or("HOOK_CONCURRENCY_LIMIT", "1024")?;
+        let concurrency_limit =
+            source.parse_or("HOOK_CONCURRENCY_LIMIT", DEFAULT_CONCURRENCY_LIMIT)?;
         validate_positive_at_most("HOOK_CONCURRENCY_LIMIT", concurrency_limit, 65_536)?;
-        let trusted_proxy_hops: u8 = source.parse_or("HOOK_TRUSTED_PROXY_HOPS", "0")?;
-        if trusted_proxy_hops > MAX_TRUSTED_PROXY_HOPS {
-            return Err(invalid(
-                "HOOK_TRUSTED_PROXY_HOPS",
-                format!("must be between 0 and {MAX_TRUSTED_PROXY_HOPS}"),
-            ));
-        }
 
         Ok(Self {
-            bind_addr: source.parse_or("HOOK_BIND_ADDR", "127.0.0.1:8080")?,
+            bind_addr: bind_addr(source)?,
             public_base_url,
             request_timeout: source.bounded_duration_seconds(
                 "HOOK_REQUEST_TIMEOUT_SECONDS",
@@ -491,7 +605,7 @@ impl ServerSettings {
             max_ingress_body_bytes,
             max_management_body_bytes,
             concurrency_limit,
-            trusted_proxy_hops,
+            trusted_proxies: TrustedProxies::load(source)?,
         })
     }
 }
@@ -505,7 +619,7 @@ impl DatabaseSettings {
         validate_database_url(environment, &raw_url, "HOOK_DATABASE_URL")?;
         let settings = Self {
             url: SecretString::from(raw_url),
-            max_connections: source.parse_or("HOOK_DATABASE_MAX_CONNECTIONS", "16")?,
+            max_connections: source.parse_or("HOOK_DATABASE_MAX_CONNECTIONS", "5")?,
             min_connections: source.parse_or("HOOK_DATABASE_MIN_CONNECTIONS", "1")?,
             acquire_timeout: source
                 .positive_duration_seconds("HOOK_DATABASE_ACQUIRE_TIMEOUT_SECONDS", 3)?,
@@ -519,6 +633,25 @@ impl DatabaseSettings {
             ));
         }
         Ok(settings)
+    }
+
+    /// The worker needs one connection for its cleanup and one for `/readyz`.
+    /// It has its own number, so a setting shared with the API cannot raise it.
+    fn worker(
+        source: &impl ConfigurationSource,
+        environment: RuntimeEnvironment,
+    ) -> Result<Self, SettingsError> {
+        let raw_url = source.required("HOOK_DATABASE_URL")?;
+        validate_database_url(environment, &raw_url, "HOOK_DATABASE_URL")?;
+        Ok(Self {
+            url: SecretString::from(raw_url),
+            max_connections: source.parse_or("HOOK_WORKER_DATABASE_MAX_CONNECTIONS", "2")?,
+            min_connections: 0,
+            acquire_timeout: source
+                .positive_duration_seconds("HOOK_DATABASE_ACQUIRE_TIMEOUT_SECONDS", 3)?,
+            statement_timeout: source
+                .positive_duration_seconds("HOOK_DATABASE_STATEMENT_TIMEOUT_SECONDS", 10)?,
+        })
     }
 }
 
@@ -881,6 +1014,21 @@ impl ConfigurationSource for ProcessEnvironment {
     }
 }
 
+fn bind_addr(source: &impl ConfigurationSource) -> Result<SocketAddr, SettingsError> {
+    source.parse_or("HOOK_BIND_ADDR", "127.0.0.1:8080")
+}
+
+/// PostgreSQL cuts longer names off, which would then name another login.
+fn validate_role_name(name: &'static str, value: &str) -> Result<(), SettingsError> {
+    if value.len() > 63 || value.chars().any(char::is_control) {
+        return Err(invalid(
+            name,
+            "must be a PostgreSQL role name of at most 63 bytes without control characters",
+        ));
+    }
+    Ok(())
+}
+
 fn parse_url(name: &'static str, value: &str) -> Result<Url, SettingsError> {
     let mut url = Url::parse(value).map_err(|error| invalid(name, error.to_string()))?;
     if !url.path().ends_with('/') {
@@ -1153,7 +1301,7 @@ impl FromStr for RuntimeEnvironment {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::{collections::BTreeMap, time::Duration};
 
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use pretty_assertions::assert_eq;
@@ -1162,7 +1310,7 @@ mod tests {
     use super::{
         ApiSettings, ConfigurationSource, MAX_MAINTENANCE_BATCH_SIZE,
         MAX_MAINTENANCE_BATCHES_PER_CYCLE, MigrationSettings, RuntimeEnvironment, SettingsError,
-        WorkerProcessSettings,
+        TrustedProxies, WorkerProcessSettings,
     };
 
     struct TestEnvironment(BTreeMap<&'static str, String>);
@@ -1234,6 +1382,10 @@ mod tests {
         let settings = ApiSettings::load(&valid_api_environment("production"))?;
 
         assert_eq!(settings.process.environment, RuntimeEnvironment::Production);
+        assert_eq!(settings.process.threads, 2);
+        assert_eq!(settings.database.max_connections.get(), 5);
+        assert_eq!(settings.shutdown.timeout, Duration::from_secs(25));
+        assert_eq!(settings.shutdown.drain, Duration::from_secs(5));
         assert_eq!(settings.crypto.encryption_keys.len(), 1);
         assert_eq!(settings.accounts.app_id, "hook");
         assert_eq!(
@@ -1251,7 +1403,7 @@ mod tests {
             "Ting is off unless its address is set"
         );
         assert!(settings.obsolete_variables.is_empty());
-        assert_eq!(settings.server.trusted_proxy_hops, 0);
+        assert_eq!(settings.server.trusted_proxies, TrustedProxies::Counted(0));
         assert_eq!(settings.policy.log_retention.as_secs(), 14 * 86_400);
         let debug = format!("{settings:?}");
         assert!(!debug.contains("production-secret-value"));
@@ -1546,9 +1698,51 @@ mod tests {
             .0
             .insert("HOOK_CURSOR_SIGNING_KEY", "not-a-key".to_owned());
         environment.0.insert("HOOK_APP_SECRET", String::new());
+        environment
+            .0
+            .insert("HOOK_DATABASE_MAX_CONNECTIONS", "5".to_owned());
 
         let settings = WorkerProcessSettings::load(&environment)?;
         assert_eq!(settings.process.environment, RuntimeEnvironment::Production);
+        assert_eq!(settings.database.max_connections.get(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn stopping_has_one_deadline_that_includes_the_drain() -> Result<(), SettingsError> {
+        let mut environment = valid_worker_environment("production");
+        environment
+            .0
+            .insert("HOOK_SHUTDOWN_TIMEOUT_SECONDS", "4".to_owned());
+        let settings = WorkerProcessSettings::load(&environment)?;
+        assert_eq!(settings.shutdown.drain, Duration::ZERO);
+        environment
+            .0
+            .insert("HOOK_SHUTDOWN_DRAIN_SECONDS", "4".to_owned());
+        assert!(matches!(
+            WorkerProcessSettings::load(&environment),
+            Err(SettingsError::Invalid {
+                name: "HOOK_SHUTDOWN_DRAIN_SECONDS",
+                ..
+            })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn the_grants_need_two_different_logins() -> Result<(), SettingsError> {
+        let mut environment = valid_migration_environment("production");
+        let settings = MigrationSettings::load(&environment)?;
+        assert_eq!(settings.roles.api, "silicon_hook_api");
+        assert_eq!(settings.roles.worker, "silicon_hook_worker");
+        environment
+            .0
+            .insert("HOOK_WORKER_DATABASE_ROLE", "silicon_hook_api".to_owned());
+        assert!(MigrationSettings::load(&environment).is_err());
+        environment
+            .0
+            .insert("HOOK_WORKER_DATABASE_ROLE", "w".repeat(64));
+        assert!(MigrationSettings::load(&environment).is_err());
         Ok(())
     }
 
@@ -1588,6 +1782,74 @@ mod tests {
             MigrationSettings::load(&migration),
             Err(SettingsError::Missing("HOOK_MIGRATOR_DATABASE_URL"))
         ));
+    }
+
+    #[test]
+    fn trusted_networks_win_over_counted_proxies_and_must_be_networks() -> Result<(), SettingsError>
+    {
+        let mut environment = valid_api_environment("production");
+        environment
+            .0
+            .insert("HOOK_TRUSTED_PROXY_HOPS", "1".to_owned());
+        let mut trusted = |value: &str| {
+            environment
+                .0
+                .insert("TRUSTED_PROXY_NETWORKS", value.to_owned());
+            ApiSettings::load(&environment).map(|settings| settings.server.trusted_proxies)
+        };
+        assert_eq!(trusted("  ")?, TrustedProxies::Counted(1));
+        let networks = trusted("10.0.0.0/16, 2001:db8::/32,192.0.2.7")?;
+        assert_eq!(
+            networks,
+            TrustedProxies::Networks(vec![
+                ipnet::Ipv4Net::new([10, 0, 0, 0].into(), 16)
+                    .map_err(|error| super::invalid("test", error.to_string()))?
+                    .into(),
+                ipnet::Ipv6Net::new([0x2001, 0xdb8, 0, 0, 0, 0, 0, 0].into(), 32)
+                    .map_err(|error| super::invalid("test", error.to_string()))?
+                    .into(),
+                std::net::IpAddr::from([192, 0, 2, 7]).into(),
+            ])
+        );
+        for wrong in [
+            "10.0.0.0/33",
+            "balancer",
+            "10.0.0.0/16,",
+            "10.0.0.0/16 10.1.0.0/16",
+            "0.0.0.0/0",
+            "::/0",
+            "::ffff:10.0.0.0/112",
+        ] {
+            assert!(
+                matches!(
+                    trusted(wrong),
+                    Err(SettingsError::Invalid {
+                        name: "TRUSTED_PROXY_NETWORKS",
+                        ..
+                    })
+                ),
+                "{wrong}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn every_login_accepts_the_certificate_file_of_the_pods() -> Result<(), SettingsError> {
+        const ADDRESS: &str = "postgres://hook:secret@db.internal/hook?sslmode=verify-full&sslrootcert=/certificates/rds.pem";
+        let mut environment = valid_api_environment("production");
+        environment
+            .0
+            .insert("HOOK_DATABASE_URL", ADDRESS.to_owned());
+        environment
+            .0
+            .insert("HOOK_MIGRATOR_DATABASE_URL", ADDRESS.to_owned());
+        ApiSettings::load(&environment)?;
+        WorkerProcessSettings::load(&environment)?;
+        MigrationSettings::load(&environment)?;
+        // The driver knows both names, and this address chooses the file itself.
+        assert!(ADDRESS.parse::<sqlx::postgres::PgConnectOptions>().is_ok());
+        Ok(())
     }
 
     #[test]
