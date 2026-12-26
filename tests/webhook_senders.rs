@@ -1,13 +1,14 @@
-//! Who sent a webhook when Hook stands behind load balancers, and who is counted
-//! and blocked for wrong signatures.
+//! Who sent a webhook when Hook stands behind load balancers, who is counted
+//! and blocked for wrong signatures, and that a sender's sign-in stays hidden.
 mod support;
 
 use std::net::IpAddr;
 
 use anyhow::{Context as _, Result};
 use axum::body::Body;
+use hmac::Mac as _;
 use http::{Method, Request, StatusCode};
-use serde_json::json;
+use serde_json::{Value, json};
 use silicon_hook::domain::safety::UNVERIFIED_REQUESTS_PER_BLOCK;
 use support::api::{PUBLIC_BASE_URL, TestApi};
 
@@ -153,5 +154,108 @@ async fn a_forged_header_from_outside_counts_for_its_real_sender() -> Result<()>
         StatusCode::OK
     );
     assert_eq!(hook.counted().await?[0], ("192.0.2.4".to_owned(), 0, true));
+    Ok(())
+}
+
+const SIGN_IN: &str = "Bearer made-up-sign-in";
+
+/// The headers that the API shows for the one request in each part of the history.
+async fn shown(api: &TestApi, token: &str) -> Result<Vec<Value>> {
+    let mut shown = Vec::new();
+    for part in ["events", "blocked-requests"] {
+        let path = format!("/api/v3/silicons/si:cos/{part}");
+        let (status, page) = api.call(Method::GET, &path, Some(token), None).await?;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert_eq!(page["items"].as_array().map(Vec::len), Some(1), "{page}");
+        assert!(!page.to_string().contains("made-up-sign-in"), "{page}");
+        shown.push(page["items"][0]["request"]["headers"].clone());
+        if part == "events" {
+            let id = page["items"][0]["id"].as_str().context("id")?;
+            let path = format!("{path}/{id}");
+            let (status, event) = api.call(Method::GET, &path, Some(token), None).await?;
+            assert_eq!(status, StatusCode::OK, "{event}");
+            assert!(!event.to_string().contains("made-up-sign-in"), "{event}");
+            shown.push(event["request"]["headers"].clone());
+        }
+    }
+    Ok(shown)
+}
+
+/// The signature check may use the sender's `Authorization` header. After that
+/// nobody sees its value: not in the history, not in the database.
+#[tokio::test]
+async fn a_senders_sign_in_is_checked_but_neither_kept_nor_shown() -> Result<()> {
+    let Some(api) = TestApi::start().await? else {
+        return Ok(());
+    };
+    api.accounts.add_silicon("SCos1", "si:cos", None);
+    let token = api.accounts.token("SCos1", "silicon", "si:cos");
+    let hook = json!({"name": "Signs its sign-in", "signature": {
+        "algorithm": "HMAC-SHA256",
+        "payload": "concat(request.headers[\"authorization\"], \".\", request.raw_body)",
+        "signature": "request.headers[\"x-signature\"]",
+        "signature_encoding": "hex",
+        "secret": "made-up-secret",
+    }});
+    let hooks = "/api/v3/silicons/si:cos/hooks";
+    let (status, created) = api
+        .call(Method::POST, hooks, Some(&token), Some(&hook))
+        .await?;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let key = created["endpoint_key"].as_str().context("endpoint_key")?;
+    let mut mac = <hmac::Hmac<sha2::Sha256> as hmac::KeyInit>::new_from_slice(b"made-up-secret")?;
+    mac.update(format!("{SIGN_IN}.{{}}").as_bytes());
+    let right = hex::encode(mac.finalize().into_bytes());
+    for signature in [right.as_str(), "00"] {
+        let headers = [
+            ("authorization", SIGN_IN),
+            ("x-provider", "Shop"),
+            ("x-signature", signature),
+        ];
+        let path = format!("/silicon/si:cos/{key}");
+        let (status, answer) = api.deliver(&path, &headers, b"{}").await?;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+    }
+
+    let hidden = json!(["authorization", "[REDACTED]"]);
+    let other = json!(["x-provider", "Shop"]);
+    for headers in shown(&api, &token).await? {
+        let headers = headers.as_array().context("headers")?;
+        assert!(headers.contains(&hidden), "{headers:?}");
+        assert!(headers.contains(&other), "{headers:?}");
+    }
+    let kept: Vec<String> = sqlx::query_scalar(
+        "SELECT headers::text FROM hook.events
+         UNION ALL SELECT headers::text FROM hook.blocked_requests",
+    )
+    .fetch_all(api.owner.pool())
+    .await?;
+    assert_eq!(kept.len(), 2);
+    assert!(
+        kept.iter().all(|row| !row.contains("made-up-sign-in")),
+        "{kept:?}"
+    );
+
+    // Requests from before this rule still have the value in the database.
+    let mut owner = api.owner.pool().acquire().await?;
+    for statement in [
+        "ALTER TABLE hook.events DISABLE TRIGGER events_are_immutable",
+        "ALTER TABLE hook.blocked_requests DISABLE TRIGGER blocked_requests_are_immutable",
+    ] {
+        sqlx::query(statement).execute(&mut *owner).await?;
+    }
+    for statement in [
+        "UPDATE hook.events SET headers = jsonb_build_array(jsonb_build_array('authorization', $1::text))",
+        "UPDATE hook.blocked_requests SET headers = jsonb_build_array(jsonb_build_array('authorization', $1::text))",
+    ] {
+        let changed = sqlx::query(statement)
+            .bind(SIGN_IN)
+            .execute(&mut *owner)
+            .await?;
+        assert_eq!(changed.rows_affected(), 1);
+    }
+    for headers in shown(&api, &token).await? {
+        assert_eq!(headers, json!([hidden]));
+    }
     Ok(())
 }

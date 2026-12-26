@@ -336,7 +336,7 @@ pub struct CapturedRequest {
     pub path: String,
     /// Raw query string.
     pub query_string: String,
-    /// Headers in order, repeated names kept.
+    /// Headers in order, repeated names kept. The value of `authorization` is hidden.
     pub headers: Vec<(String, String)>,
     /// Content type.
     pub content_type: Option<String>,

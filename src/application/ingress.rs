@@ -23,7 +23,8 @@ impl HookApplication {
     ///
     /// The endpoint is routed first, then the client address is checked
     /// against the hook's block list, then the request is captured exactly.
-    /// When the hook requires signatures the request is verified; a verified
+    /// When the hook requires signatures the request is verified. Then the value
+    /// of the sender's `Authorization` header is hidden for good. A verified
     /// request joins the delivery stream and an unverified one is written to
     /// the blocked log and counted against the address.
     ///
@@ -85,10 +86,14 @@ impl HookApplication {
             let _parts = request.parse_multipart().await;
         }
 
-        if !hook.signing().is_required() {
-            return self.accept(hook, request).await;
-        }
-        match self.verify(&hook, &hook_url, &request) {
+        let verified = if hook.signing().is_required() {
+            self.verify(&hook, &hook_url, &request)
+        } else {
+            Ok(())
+        };
+        // From here on nobody needs the sender's own sign-in any more.
+        let request = request.without_authorization();
+        match verified {
             Ok(()) => self.accept(hook, request).await,
             Err(reason) => self.block(hook, request, reason, from_trusted_proxy).await,
         }

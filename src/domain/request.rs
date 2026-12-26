@@ -20,6 +20,8 @@ pub const MAX_BODY_BYTES: usize = 1024 * 1024;
 pub const MAX_HEADER_COUNT: usize = 128;
 /// Largest combined size of retained header names and values.
 pub const MAX_HEADER_BYTES: usize = 64 * 1024;
+/// Stands in for the value of a sender's `Authorization` header.
+const HIDDEN_VALUE: &str = "[REDACTED]";
 /// Largest number of multipart parts parsed for signature expressions.
 pub const MAX_MULTIPART_PARTS: usize = 64;
 
@@ -113,79 +115,18 @@ impl fmt::Debug for CapturedRequest {
 }
 
 impl CapturedRequest {
-    /// Remove credential fields after signature verification and before retention.
-    /// Never store authentication tokens, nor the selector and test-key headers
-    /// earlier versions used.
+    /// Hides the value of every `Authorization` header. It is the sender's own
+    /// sign-in: only the signature check needs it, and everybody who may read
+    /// the hook's history would see it.
+    ///
+    /// What stands in for it is never longer than the value, so a request at
+    /// the header limit stays within the limit.
     #[must_use]
-    pub fn without_credentials(mut self) -> Self {
-        fn sensitive(name: &str) -> bool {
-            matches!(
-                name.to_ascii_lowercase().as_str(),
-                "authorization"
-                    | "cookie"
-                    | "set-cookie"
-                    | "x-hook-test-key"
-                    | "x-hook-test-app-secret"
-                    | "x-testing-environment-key"
-                    | "x-testing-application"
-                    | "app_secret"
-                    | "testing_key"
-                    | "iam_test_key"
-                    | "access_token"
-                    | "refresh_token"
-                    | "client_secret"
-            )
-        }
-        fn redact(value: &mut serde_json::Value) {
-            match value {
-                serde_json::Value::Object(map) => {
-                    for (key, value) in map {
-                        if sensitive(key) {
-                            *value = serde_json::Value::String("[REDACTED]".into());
-                        } else {
-                            redact(value);
-                        }
-                    }
-                }
-                serde_json::Value::Array(values) => {
-                    for value in values {
-                        redact(value);
-                    }
-                }
-                _ => {}
-            }
-        }
+    pub fn without_authorization(mut self) -> Self {
         for (name, value) in &mut self.headers {
-            if sensitive(name) {
-                *value = "[REDACTED]".into();
+            if name.as_str() == "authorization" {
+                *value = HIDDEN_VALUE.chars().take(value.len()).collect();
             }
-        }
-        if let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&self.body) {
-            let original = value.clone();
-            redact(&mut value);
-            if value != original
-                && let Ok(bytes) = serde_json::to_vec(&value)
-            {
-                self.body = Bytes::from(bytes);
-                self.headers.retain(|(name, _)| name != "content-length");
-                self.json = OnceLock::new();
-            }
-        }
-        let query: Vec<_> = self
-            .url
-            .query_pairs()
-            .map(|(key, value)| {
-                let value = if sensitive(&key) {
-                    "[REDACTED]".to_owned()
-                } else {
-                    value.into_owned()
-                };
-                (key.into_owned(), value)
-            })
-            .collect();
-        if query.iter().any(|(name, _)| sensitive(name)) {
-            self.url.query_pairs_mut().clear().extend_pairs(query);
-            self.form = OnceLock::new();
         }
         self
     }
@@ -551,6 +492,39 @@ mod tests {
             CapturedRequest::new(oversized).err(),
             Some(CaptureError::BodyTooLarge)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn hides_the_senders_sign_in_and_nothing_else() -> Result<(), Box<dyn std::error::Error>> {
+        let request = CapturedRequest::new(parts(
+            vec![
+                ("Authorization", "Bearer made-up-sign-in"),
+                ("X-Provider", "Shop"),
+                ("AUTHORIZATION", "abc"),
+                ("X-Authorization", "kept"),
+            ],
+            br#"{"authorization":"kept"}"#,
+        )?)?
+        .without_authorization();
+        let shown = [
+            ("authorization", "[REDACTED]"),
+            ("x-provider", "Shop"),
+            ("authorization", "[RE"),
+            ("x-authorization", "kept"),
+        ]
+        .map(|(name, value)| (name.to_owned(), value.to_owned()));
+        assert_eq!(request.headers(), shown);
+        assert_eq!(request.body().as_ref(), br#"{"authorization":"kept"}"#);
+
+        // A request at the limit can still be read back from the database.
+        let mut largest = parts(vec![("authorization", "abc")], b"")?;
+        let filling = super::MAX_HEADER_BYTES - "authorization".len() - "abc".len() - "x".len();
+        largest.headers.push(("x".to_owned(), "v".repeat(filling)));
+        let kept = CapturedRequest::new(largest)?.without_authorization();
+        let mut read_back = parts(Vec::new(), b"")?;
+        read_back.headers = kept.headers().to_vec();
+        assert!(CapturedRequest::new(read_back).is_ok());
         Ok(())
     }
 

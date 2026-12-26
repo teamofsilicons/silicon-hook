@@ -194,6 +194,8 @@ impl CaptureRow {
             remote_ip: self.remote_ip,
             received_at: self.received_at,
         })
+        // Requests from before Hook stopped keeping the value still have it.
+        .map(CapturedRequest::without_authorization)
         .map_err(|error| StoreError::corrupt(entity, error))
     }
 }

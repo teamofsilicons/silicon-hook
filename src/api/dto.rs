@@ -369,7 +369,7 @@ pub(super) struct SigningSecretResponse {
     pub(super) signing_secret: OneTimeSecret,
 }
 
-/// Exact provider request as retained.
+/// Provider request as retained: exact, but without the value of `Authorization`.
 #[derive(Clone, Debug, Serialize)]
 pub struct CapturedRequestResponse {
     method: String,

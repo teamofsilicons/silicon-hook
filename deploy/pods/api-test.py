@@ -933,10 +933,13 @@ def provider_webhooks(t):
         return {item["id"]: item for item in t.call("GET", f"{one}/{kind}", cos).items}
 
     body = '{"order":7,"note":"grüße ✓"}'.encode()
-    good = t.expect("a right signature", t.provide(hook, body, secret, {"X-Provider": "Shop"}), 200)
+    good = t.expect("a right signature", t.provide(hook, body, secret, {"Authorization": "Bearer made-up-provider-token",
+                                                                      "X-Provider": "Shop"}), 200)
     kept = t.everywhere("every copy has the event", "GET", f"{base}/events/{good.json['receipt_id']}", cos)[-1].json
     t.check("the body is exact", kept["request"]["body"].encode() == body and kept["request"]["method"] == "POST", kept)
     t.check("the provider's header is kept", ["x-provider", "Shop"] in kept["request"]["headers"], kept)
+    t.check("its sign-in is hidden", ["authorization", "[REDACTED]"] in kept["request"]["headers"]
+            and "made-up-provider-token" not in json.dumps(kept), kept)
     t.check("the hook knows when", t.call("GET", one, cos).json["last_received_at"] is not None)
 
     later = str(int(time.time()))
