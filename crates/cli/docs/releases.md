@@ -35,7 +35,7 @@ workflow builds the CLI on these runners:
 | linux-aarch64 | aarch64-unknown-linux-gnu | ubuntu-24.04-arm | hook |
 | windows-x86_64 | x86_64-pc-windows-msvc | windows-2025 | hook.exe |
 | windows-aarch64 | aarch64-pc-windows-msvc | windows-2025 (cross) | hook.exe |
-| macos-x86_64 | x86_64-apple-darwin | macos-15 (cross) | hook |
+| macos-x86_64 | x86_64-apple-darwin | macos-15-intel | hook |
 | macos-aarch64 | aarch64-apple-darwin | macos-15 | hook |
 
 Each runner checks the binary it built: the right executable format and
@@ -44,6 +44,10 @@ runner can execute it, the three commands every Silicon Apps package must answer
 signed out in an empty home: `hook --help`, `hook accounts --json` (with
 `"app_id": "hook"`) and `hook login status --json` (`{"authenticated": false}`).
 The Windows build links the Visual C++ runtime statically.
+
+When GitHub has no machine with an Apple chip, start the workflow by hand with
+`apple_chip` off. Build and pack `macos-aarch64` from the same commit on such a Mac,
+and check it there with `scripts/verify_native_apps_release.py`.
 
 A packing job then runs `scripts/package-apps.sh` for each target. It renders
 [`packaging/apps.yaml.in`](../packaging/apps.yaml.in) for that one target, stages
