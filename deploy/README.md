@@ -11,6 +11,7 @@ them. The website and the docs site run on Vercel and are not part of this folde
 | --- | --- |
 | [aws/live](aws/live/README.md) | A copy of what runs today. **Start here.** A record, not an installer. |
 | [aws/backend-address](aws/backend-address/README.md) | The steps for the move to `backend.hook`. |
+| [pods](pods/README.md) | Hook as several copies of one container image. Not live yet. |
 | [native](native/README.md) | The installer in every backend archive. It installs a release and goes back if it fails. |
 | [postgres](postgres/README.md) | Which database rights the API and the worker get. |
 | [aws](aws/README.md) | Sets up a new, dedicated host. |

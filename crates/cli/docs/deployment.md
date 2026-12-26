@@ -19,6 +19,11 @@ These addresses had other names until December 2026: `HOOK_PUBLIC_BASE_URL`, `AC
 `ACCOUNTS_API_URL` and `HOOK_TING_URL`. Hook does not start while one of them is set without
 its new name, and says which one to set.
 
+`hook-server` is the program in the container image. `hook-server serve` reads the same variables as
+`hook-api`; `hook-server worker` needs only `HOOK_DATABASE_URL`, and `hook-server migrate` only
+`HOOK_MIGRATOR_DATABASE_URL`. [Hook as pods](https://github.com/teamofsilicons/silicon-hook/blob/main/deploy/pods/README.md)
+describes the image, the three database logins and how to run several copies.
+
 Plain `http` is accepted only for loopback hosts and never in production. Hook refuses to
 start when a value is malformed, and names the variable and the reason. Variables from
 earlier versions are no longer read; `hook-api` logs each one it finds together with what

@@ -136,6 +136,9 @@ One Rust modular monolith with independently scalable processes:
   `link-identities` command links identities stored before 1.0 to Silicon
   Accounts uuids.
 - `hook-contract` reports and changes API major lifecycle state.
+- `hook-server` is the one program in the container image. Its commands `serve`,
+  `worker` and `migrate` do the work of the first three, and several copies of it
+  can run at once ([Hook as pods](deploy/pods/README.md)).
 
 Every API call carries a Silicon Accounts access token issued to Hook (audience
 `hook`), verified against Silicon Accounts' published keys and confirmed active
@@ -153,27 +156,28 @@ with Silicon Accounts and calls the API for them.
 
 ## Local development
 
-Rust 1.98 and PostgreSQL 16 are needed. Copy `.env.example` to `.env`; point
+Rust 1.98 and PostgreSQL 18 are needed (16 still works). Copy `.env.example` to `.env`; point
 `SILICON_ACCOUNTS_BACKEND_URL` at a Silicon Accounts backend (a local stack works over plain `http` on
 loopback) and set `HOOK_APP_SECRET` to Hook's app secret there. Then:
 
 ```bash
-docker compose up -d postgres    # or any PostgreSQL 16 matching the URLs in .env
-cargo run --bin hook-migrate
-cargo run --bin hook-api
-cargo run --bin hook-worker      # in another terminal
+docker compose up -d postgres    # or any PostgreSQL 18 matching the URLs in .env
+cargo run --bin hook-server migrate
+cargo run --bin hook-server serve
+HOOK_BIND_ADDR=127.0.0.1:8081 cargo run --bin hook-server worker   # in another terminal
 ```
 
 `docker compose up --build` runs the same processes, with separate runtime roles
 and the grant manifest applied. Each executable validates only the configuration it owns: in
-production the API secrets reach only `hook-api`, and the migrator's database URL
-only `hook-migrate`. [Configuration](docs/configuration.md) and
+production the API secrets reach only the API, and the migrator's database URL
+only `migrate`. [Configuration](docs/configuration.md) and
 [deployment](docs/deployment.md) list every variable; the privilege manifest and
 the API/worker matrix are in [deploy/postgres/README.md](deploy/postgres/README.md).
 
-Behind a load balancer set `HOOK_TRUSTED_PROXY_HOPS` to the number of proxies
-that append `X-Forwarded-For`; otherwise address blocking would count the
-balancer instead of the sender.
+Behind a load balancer set `TRUSTED_PROXY_NETWORKS` to its networks, or
+`HOOK_TRUSTED_PROXY_HOPS` to the number of proxies that append
+`X-Forwarded-For`; otherwise address blocking would count the balancer instead
+of the sender.
 
 ### Against a Silicon Accounts test stack
 

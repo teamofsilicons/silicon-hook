@@ -346,8 +346,9 @@ Processing order:
    verified and withheld requests so the answer cannot be used as a signature
    oracle.
 
-Behind a load balancer the deployment sets `HOOK_TRUSTED_PROXY_HOPS` so the
-blocked address is the real sender.
+Behind a load balancer the deployment sets `TRUSTED_PROXY_NETWORKS` or
+`HOOK_TRUSTED_PROXY_HOPS` so the blocked address is the real sender. With the
+networks, the balancer's own address is never counted or blocked.
 
 ### Safety
 
