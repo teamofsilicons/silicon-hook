@@ -24,7 +24,7 @@ jobs:
           issue = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())['issue']
           data = {
               'From': sender,
-              'To': 'saketdev12@gmail.com,shubhastro2@gmails.com,bugs@teamofsilicons.com',
+              'To': 'saketdev12@gmail.com,shubhastro2@gmail.com,bugs@teamofsilicons.com',
               'Subject': 'Silicon Hook report #' + str(issue['number']),
               'TextBody': issue['html_url'] + '\n\n' + issue['title'] + '\n\n' + (issue.get('body') or ''),
               'MessageStream': 'outbound', 'TrackOpens': False, 'TrackLinks': 'None',
