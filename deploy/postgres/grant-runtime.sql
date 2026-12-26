@@ -1,4 +1,6 @@
--- Apply after every migration as the schema owner. Invoke with:
+-- Apply after every migration as the schema owner. `hook-server migrate` does
+-- this by itself: it runs the plain SQL between the two "hook-server" lines
+-- below. With psql, invoke the whole file:
 --   psql "$HOOK_MIGRATOR_DATABASE_URL" \
 --     --set=api_role=... --set=worker_role=... \
 --     --file=deploy/postgres/grant-runtime.sql
@@ -37,12 +39,17 @@ SELECT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = :'worker_role')
   \quit 3
 \endif
 
-SELECT format(
-    'GRANT CONNECT ON DATABASE %I TO %I, %I',
-    current_database(),
-    :'api_role',
-    :'worker_role'
-) \gexec
+-- One transaction: running processes never see a moment without their grants.
+BEGIN;
+
+-- hook-server: start of the plain SQL
+-- Only SQL here, no psql commands. The only names filled in are api_role,
+-- worker_role and DBNAME (psql sets the last one itself).
+
+-- Two runs at the same time take turns.
+DO $$ BEGIN PERFORM pg_advisory_xact_lock(5210201711171121); END $$;
+
+GRANT CONNECT ON DATABASE :"DBNAME" TO :"api_role", :"worker_role";
 
 REVOKE ALL PRIVILEGES ON SCHEMA hook, hook_private, hook_control
     FROM :"api_role", :"worker_role";
@@ -132,3 +139,10 @@ GRANT UPDATE (exported_at) ON hook_private.telemetry_events TO :"worker_role";
 GRANT EXECUTE ON FUNCTION hook_private.contract_status(text, boolean) TO :"api_role", :"worker_role";
 
 GRANT SELECT ON hook_private.accounts_uuid128_map TO :"api_role";
+
+-- The count of Accounts lookups that all copies share: one row, never added or removed.
+GRANT SELECT, UPDATE ON hook_private.accounts_lookup_budget TO :"api_role";
+
+-- hook-server: end of the plain SQL
+
+COMMIT;
