@@ -155,7 +155,7 @@ pub async fn run(
             () = stopped(&mut stop) => break,
             _ = ticks.tick() => {
                 if readiness.is_proven() || readiness.check().await.is_ok() {
-                    publish(&publisher).await;
+                    while stop.borrow().is_none() && publish(&publisher).await {}
                 }
             }
         }

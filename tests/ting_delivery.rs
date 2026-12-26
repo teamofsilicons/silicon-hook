@@ -491,7 +491,7 @@ async fn a_stopping_copy_still_sends_what_it_accepted_last() -> Result<()> {
         RuntimeDatabaseRole::Api,
         LoginRule::Refuse,
     );
-    // The first tick comes at once and the second one never.
+    // The first tick comes at once and drains every due send before waiting.
     let interval = Duration::from_secs(3_600);
     let (stop, stopping) = tokio::sync::watch::channel(None);
     let running = tokio::spawn(publisher::run(
@@ -501,12 +501,13 @@ async fn a_stopping_copy_still_sends_what_it_accepted_last() -> Result<()> {
         stopping,
     ));
     tokio::time::timeout(Duration::from_secs(5), async {
-        while queued(&api).await?.len() > 4 {
+        while !queued(&api).await?.is_empty() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         anyhow::Ok(())
     })
     .await??;
+    assert_eq!(ting.calls("send").len(), 5);
     readiness.stop();
     stop.send(Some(tokio::time::Instant::now() + Duration::from_secs(10)))?;
     tokio::time::timeout(Duration::from_secs(10), running).await??;
