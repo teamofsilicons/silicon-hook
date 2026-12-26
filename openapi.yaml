@@ -1304,7 +1304,7 @@ components:
       description: A required dependency cannot answer; retry shortly. `accounts_unavailable`
         when Silicon Accounts did not answer (confirming a sign-in, looking an account up),
         `proof_unavailable` when it could not issue a proof for Ting, `provider_unavailable`
-        for the database.
+        when Hook's database or Ting did not answer.
       content:
         application/json:
           schema:
