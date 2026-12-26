@@ -210,12 +210,12 @@ mod tests {
 
         assert_eq!(send(&app, Body::empty()).await?, Some(StatusCode::OK));
         assert_eq!(send(&app, "{}").await?, Some(StatusCode::OK));
-        assert_eq!(send(&app, vec![0; 200_000]).await?, None);
+        assert_eq!(send(&app, vec![0_u8; 200_000]).await?, None);
 
         // The places of senders that gave up are free again.
         drop((large, small));
         tokio::time::sleep(Duration::from_millis(200)).await;
-        assert_eq!(send(&app, vec![0; 200_000]).await?, Some(StatusCode::OK));
+        assert_eq!(send(&app, vec![0_u8; 200_000]).await?, Some(StatusCode::OK));
         Ok(())
     }
 
@@ -231,7 +231,7 @@ mod tests {
     #[tokio::test]
     async fn a_body_past_the_limit_is_refused_with_and_without_a_length() -> Result<()> {
         let (app, _) = app().await?;
-        let too_large = vec![0; LARGEST + 1];
+        let too_large = vec![0_u8; LARGEST + 1];
         assert_eq!(
             send(&app, too_large.clone()).await?,
             Some(StatusCode::PAYLOAD_TOO_LARGE)

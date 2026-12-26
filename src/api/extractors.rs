@@ -442,18 +442,20 @@ mod tests {
             named("203.0.113.9")
         );
         // Nobody credible named the sender, so it is the proxy, and marked as one.
-        for lines in [
-            &[][..],
-            &[b"".as_slice()],
+        let nobody: [&[&[u8]]; 6] = [
+            &[],
+            &[b""],
             &[b"10.0.9.9"],
             &[b"unknown"],
             &[b"203.0.113.9, unknown"],
             &[b"203.0.113.9, \xff"],
-        ] {
+        ];
+        for lines in nobody {
             assert_eq!(seen(balancer, lines)?, proxy("10.0.3.7"), "{lines:?}");
         }
         // From outside, the header is only a claim, also about our own network.
-        for claim in [b"198.51.100.1".as_slice(), b"10.0.3.7", b"unknown"] {
+        let claims: [&[u8]; 3] = [b"198.51.100.1", b"10.0.3.7", b"unknown"];
+        for claim in claims {
             assert_eq!(seen("192.0.2.4:1234", &[claim])?, named("192.0.2.4"));
         }
         assert!(

@@ -75,7 +75,8 @@ async fn the_balancer_is_never_counted_or_blocked() -> Result<()> {
     };
     for turn in 0..UNVERIFIED_REQUESTS_PER_BLOCK + 5 {
         // Without the header, with a broken one, and with only our own proxies.
-        for forwarded in [None, Some(b"unknown".as_slice()), Some(b"10.0.9.9")] {
+        let nobody: [Option<&[u8]>; 3] = [None, Some(b"unknown"), Some(b"10.0.9.9")];
+        for forwarded in nobody {
             assert_eq!(
                 hook.send(BALANCER, forwarded).await?,
                 StatusCode::OK,
