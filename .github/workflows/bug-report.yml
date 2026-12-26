@@ -13,6 +13,8 @@ jobs:
         env:
           POSTMARK_SERVER_TOKEN: ${{ secrets.POSTMARK_SERVER_TOKEN }}
           POSTMARK_FROM_EMAIL: ${{ vars.POSTMARK_FROM_EMAIL }}
+          # A secret, because this repository and its logs are public.
+          BUG_REPORT_RECIPIENTS: ${{ secrets.BUG_REPORT_RECIPIENTS }}
         run: |
           python3 - <<'PY'
           import json, os, urllib.request
@@ -21,10 +23,14 @@ jobs:
           sender = os.environ.get('POSTMARK_FROM_EMAIL') or 'hook@teamofsilicons.com'
           if not token:
               raise SystemExit('Configure POSTMARK_SERVER_TOKEN and verify hook@teamofsilicons.com (or POSTMARK_FROM_EMAIL) for report mail.')
+          recipients = os.environ.get('BUG_REPORT_RECIPIENTS')
+          if not recipients:
+              recipients = 'bugs@teamofsilicons.com'
+              print('::warning::BUG_REPORT_RECIPIENTS is not set; only bugs@teamofsilicons.com gets this report.')
           issue = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())['issue']
           data = {
               'From': sender,
-              'To': 'saketdev12@gmail.com,shubhastro2@gmail.com,bugs@teamofsilicons.com',
+              'To': recipients,
               'Subject': 'Silicon Hook report #' + str(issue['number']),
               'TextBody': issue['html_url'] + '\n\n' + issue['title'] + '\n\n' + (issue.get('body') or ''),
               'MessageStream': 'outbound', 'TrackOpens': False, 'TrackLinks': 'None',
