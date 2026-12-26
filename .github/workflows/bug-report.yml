@@ -2,6 +2,8 @@ name: Bug report notifications
 on:
   issues:
     types: [opened]
+  # By hand: checks that both secrets are there and sends nothing.
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -27,6 +29,9 @@ jobs:
           if not recipients:
               recipients = 'bugs@teamofsilicons.com'
               print('::warning::BUG_REPORT_RECIPIENTS is not set; only bugs@teamofsilicons.com gets this report.')
+          if os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch':
+              print('Token found. Recipients: ' + str(len(recipients.split(','))) + '. Nothing was sent.')
+              raise SystemExit
           issue = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())['issue']
           data = {
               'From': sender,
