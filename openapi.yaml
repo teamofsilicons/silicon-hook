@@ -185,6 +185,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/VersionInfo"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
         '408':
           "$ref": "#/components/responses/RequestTimeout"
   "/api/v3/auth/accounts":
@@ -340,6 +342,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/GrantResult"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
         '401':
           "$ref": "#/components/responses/Unauthorized"
         '403':
@@ -348,6 +352,8 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '415':
           "$ref": "#/components/responses/UnsupportedMediaType"
         '422':
@@ -369,6 +375,8 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
   "/api/v3/silicons/{silicon}/allow-list":
@@ -391,6 +399,8 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
   "/api/v3/silicons/{silicon}/allow-list/{account}":
@@ -417,6 +427,8 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
     delete:
@@ -433,6 +445,8 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
   "/api/v3/silicons/{silicon}/hooks":
@@ -463,6 +477,8 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '410':
           "$ref": "#/components/responses/Gone"
+        '422':
+          "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
     post:
@@ -496,6 +512,14 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '410':
+          "$ref": "#/components/responses/Gone"
+        '413':
+          description: The body exceeds 64 KiB.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
         '415':
           "$ref": "#/components/responses/UnsupportedMediaType"
         '422':
@@ -527,6 +551,8 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '422':
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
@@ -552,6 +578,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/AccountsHookConnection"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
         '401':
           "$ref": "#/components/responses/Unauthorized"
         '403':
@@ -560,6 +588,8 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
   "/api/v3/silicons/{silicon}/hooks/{hook_id}":
@@ -583,6 +613,10 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
+        '422':
+          "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
     patch:
@@ -614,6 +648,8 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '415':
           "$ref": "#/components/responses/UnsupportedMediaType"
         '422':
@@ -636,6 +672,10 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '410':
+          "$ref": "#/components/responses/Gone"
+        '422':
+          "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
   "/api/v3/silicons/{silicon}/hooks/{hook_id}/restore":
@@ -656,6 +696,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Hook"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
         '401':
           "$ref": "#/components/responses/Unauthorized"
         '403':
@@ -666,6 +708,8 @@ paths:
           "$ref": "#/components/responses/Conflict"
         '410':
           "$ref": "#/components/responses/Gone"
+        '422':
+          "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
   "/api/v3/silicons/{silicon}/hooks/{hook_id}/secret/rotate":
@@ -686,6 +730,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/SigningSecretResponse"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
         '401':
           "$ref": "#/components/responses/Unauthorized"
         '403':
@@ -694,6 +740,8 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '422':
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
@@ -716,6 +764,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Hook"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
         '401':
           "$ref": "#/components/responses/Unauthorized"
         '403':
@@ -724,6 +774,10 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '410':
+          "$ref": "#/components/responses/Gone"
+        '422':
+          "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
   "/api/v3/silicons/{silicon}/hooks/{hook_id}/events":
@@ -745,6 +799,8 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '422':
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
@@ -768,6 +824,8 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '422':
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
@@ -791,6 +849,8 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '422':
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
@@ -816,6 +876,10 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
+        '422':
+          "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
   "/api/v3/silicons/{silicon}/blocked-requests":
@@ -837,6 +901,8 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '422':
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
@@ -864,6 +930,10 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
+        '422':
+          "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
   "/api/v3/delivery":
@@ -897,6 +967,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/RecipientEnrolment"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
         '401':
           "$ref": "#/components/responses/Unauthorized"
         '409':
@@ -928,6 +1000,8 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
     post:
@@ -957,6 +1031,8 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+        '410':
+          "$ref": "#/components/responses/Gone"
         '502':
           "$ref": "#/components/responses/BadGateway"
         '503':
