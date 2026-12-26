@@ -524,5 +524,27 @@ async fn refresh_proof(
             "bad app credentials",
         );
     }
-    issue(&state, "refresh", &request)
+    let token = request["proof_refresh_token"].as_str().unwrap_or_default();
+    let known = token
+        .strip_prefix("sapr_stub_")
+        .and_then(|serial| serial.parse::<usize>().ok())
+        .and_then(|serial| {
+            state
+                .lock()
+                .ok()?
+                .proofs
+                .get(serial.checked_sub(1)?)
+                .cloned()
+        });
+    let Some(mut renewed) = known else {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "invalid_refresh_token",
+            "no such proof",
+        );
+    };
+    // As in Accounts, the new proof is of the same kind, for the same scopes.
+    renewed["renews"] = json!(token);
+    let kind = renewed["kind"].as_str().unwrap_or_default().to_owned();
+    issue(&state, &kind, &renewed)
 }

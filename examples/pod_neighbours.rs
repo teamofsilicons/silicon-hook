@@ -329,35 +329,19 @@ fn timestamp() -> String {
 }
 
 impl Ting {
-    /// What the proof of a call says: `(kind, scopes, receiving app)`. The
-    /// Accounts stand-in numbers its proofs, and a renewed one names the proof
-    /// it renews.
+    /// What the proof of a call says. The Accounts stand-in numbers its proofs.
     fn proof(&self, headers: &HeaderMap) -> Option<Value> {
-        let proofs = self.accounts.proofs();
-        let mut token = headers
+        let serial = headers
             .get(http::header::AUTHORIZATION)?
             .to_str()
             .ok()?
-            .strip_prefix("Bearer sap_stub_")?
-            .to_owned();
-        let serial = token.clone();
-        for _ in 0..=proofs.len() {
-            let number: usize = token.parse().ok()?;
-            let proof = proofs.get(number.checked_sub(1)?)?;
-            if proof["kind"] != "refresh" {
-                return Some(json!({
-                    "serial": serial, "kind": proof["kind"], "scopes": proof["scopes"],
-                    "receiving_app": proof["receiving_app"], "subject_token": proof["subject_token"],
-                }));
-            }
-            proof
-                .as_object()?
-                .values()
-                .filter_map(Value::as_str)
-                .find_map(|value| value.strip_prefix("sapr_stub_"))?
-                .clone_into(&mut token);
-        }
-        None
+            .strip_prefix("Bearer sap_stub_")?;
+        let index = serial.parse::<usize>().ok()?.checked_sub(1)?;
+        let proof = self.accounts.proofs().into_iter().nth(index)?;
+        Some(json!({
+            "serial": serial, "kind": proof["kind"], "scopes": proof["scopes"],
+            "receiving_app": proof["receiving_app"], "subject_token": proof["subject_token"],
+        }))
     }
 
     fn proof_allows(proof: Option<&Value>, kind: &str, scope: &str) -> bool {
