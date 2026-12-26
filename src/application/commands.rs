@@ -191,6 +191,10 @@ pub struct ReceiveRequestCommand {
     pub body: Bytes,
     /// Client address after trusted-proxy resolution.
     pub remote_ip: IpAddr,
+    /// `remote_ip` is one of Hook's own proxies, because the header did not say
+    /// who is behind it. Such an address is never counted or blocked: it stands
+    /// for every sender.
+    pub from_trusted_proxy: bool,
 }
 
 /// What happened to a received provider request.

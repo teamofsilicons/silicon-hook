@@ -8,7 +8,7 @@ use axum::{
 };
 use secrecy::SecretString;
 
-use crate::error::AppError;
+use crate::{config::TrustedProxies, error::AppError};
 
 const IDEMPOTENCY_KEY_HEADER: &str = "idempotency-key";
 const FORWARDED_FOR_HEADER: &str = "x-forwarded-for";
@@ -39,6 +39,77 @@ where
     }
 }
 
+/// Who sent a request, as far as Hook can believe it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct Sender {
+    pub(super) ip: IpAddr,
+    /// `ip` belongs to one of Hook's own proxies: nobody credible said who is
+    /// behind it.
+    pub(super) is_trusted_proxy: bool,
+}
+
+/// Resolves who sent a request that may have come through trusted proxies.
+pub(super) fn sender(
+    headers: &HeaderMap,
+    peer: PeerAddress,
+    proxies: &TrustedProxies,
+) -> Result<Sender, AppError> {
+    let networks = match proxies {
+        TrustedProxies::Counted(hops) => {
+            return counted_sender(headers, peer, *hops).map(|ip| Sender {
+                ip,
+                is_trusted_proxy: false,
+            });
+        }
+        TrustedProxies::Networks(networks) => networks,
+    };
+    let is_proxy = |ip: IpAddr| networks.iter().any(|network| network.contains(&ip));
+    let peer = peer
+        .0
+        .map(|address| address.ip().to_canonical())
+        .ok_or_else(no_peer_address)?;
+    // Only a proxy may name somebody else. From anybody else the header is a claim.
+    let named = if is_proxy(peer) {
+        last_outside(headers, is_proxy)
+    } else {
+        None
+    };
+    Ok(Sender {
+        ip: named.unwrap_or(peer),
+        is_trusted_proxy: named.is_none() && is_proxy(peer),
+    })
+}
+
+/// The last address in `X-Forwarded-For` that is not one of our proxies. Every
+/// proxy appends the address it saw, so nothing left of that one is certain, and
+/// nothing left of an entry that is no address either.
+fn last_outside(headers: &HeaderMap, is_proxy: impl Fn(IpAddr) -> bool) -> Option<IpAddr> {
+    let lines = headers
+        .get_all(FORWARDED_FOR_HEADER)
+        .iter()
+        .collect::<Vec<_>>();
+    // Split as bytes: a sender can put anything in front of what a proxy appends.
+    for entry in lines
+        .into_iter()
+        .rev()
+        .flat_map(|line| line.as_bytes().rsplit(|byte| *byte == b','))
+    {
+        let entry = std::str::from_utf8(entry).ok()?.trim();
+        if entry.is_empty() {
+            continue;
+        }
+        let ip = parse_forwarded_ip(entry).ok()?.to_canonical();
+        if !is_proxy(ip) {
+            return Some(ip);
+        }
+    }
+    None
+}
+
+fn no_peer_address() -> AppError {
+    AppError::internal(anyhow::anyhow!("listener did not provide peer addresses"))
+}
+
 /// Resolves the client address behind a known number of trusted proxies.
 ///
 /// With zero trusted hops the TCP peer is the client and `X-Forwarded-For`
@@ -46,16 +117,14 @@ where
 /// client is the `n`-th address from the right of the header; a header with
 /// fewer entries did not traverse every trusted proxy and falls back to the
 /// peer address.
-pub(super) fn client_ip(
+fn counted_sender(
     headers: &HeaderMap,
     peer: PeerAddress,
     trusted_proxy_hops: u8,
 ) -> Result<IpAddr, AppError> {
     let peer_ip = peer.0.map(|address| address.ip());
     if trusted_proxy_hops == 0 {
-        return peer_ip.ok_or_else(|| {
-            AppError::internal(anyhow::anyhow!("listener did not provide peer addresses"))
-        });
+        return peer_ip.ok_or_else(no_peer_address);
     }
     let forwarded = headers
         .get_all(FORWARDED_FOR_HEADER)
@@ -76,9 +145,7 @@ pub(super) fn client_ip(
     {
         return Ok(ip);
     }
-    peer_ip.ok_or_else(|| {
-        AppError::internal(anyhow::anyhow!("listener did not provide peer addresses"))
-    })
+    peer_ip.ok_or_else(no_peer_address)
 }
 
 fn parse_forwarded_ip(entry: &str) -> Result<IpAddr, std::net::AddrParseError> {
@@ -204,7 +271,10 @@ mod tests {
     use axum::http::{HeaderMap, HeaderValue};
     use secrecy::ExposeSecret as _;
 
-    use super::{PeerAddress, bearer_token, client_ip, idempotency_key, require_json};
+    use super::{
+        PeerAddress, Sender, bearer_token, counted_sender, idempotency_key, require_json, sender,
+    };
+    use crate::config::TrustedProxies;
 
     fn peer() -> PeerAddress {
         PeerAddress(Some(SocketAddr::new(
@@ -273,10 +343,10 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert("x-forwarded-for", HeaderValue::from_static("203.0.113.9"));
         assert_eq!(
-            client_ip(&headers, peer(), 0)?,
+            counted_sender(&headers, peer(), 0)?,
             IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5))
         );
-        assert!(client_ip(&headers, PeerAddress(None), 0).is_err());
+        assert!(counted_sender(&headers, PeerAddress(None), 0).is_err());
         Ok(())
     }
 
@@ -288,15 +358,15 @@ mod tests {
             HeaderValue::from_static("198.51.100.1, 203.0.113.9, 10.0.0.1"),
         );
         assert_eq!(
-            client_ip(&headers, peer(), 1)?,
+            counted_sender(&headers, peer(), 1)?,
             IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1))
         );
         assert_eq!(
-            client_ip(&headers, peer(), 2)?,
+            counted_sender(&headers, peer(), 2)?,
             IpAddr::V4(Ipv4Addr::new(203, 0, 113, 9))
         );
         assert_eq!(
-            client_ip(&headers, peer(), 4)?,
+            counted_sender(&headers, peer(), 4)?,
             IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5)),
             "too few entries falls back to the peer"
         );
@@ -307,8 +377,92 @@ mod tests {
             HeaderValue::from_static("[2001:db8::7]:4433"),
         );
         assert_eq!(
-            client_ip(&ipv6, peer(), 1)?,
+            counted_sender(&ipv6, peer(), 1)?,
             IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 7))
+        );
+        Ok(())
+    }
+    fn trusted(networks: &[&str]) -> Result<TrustedProxies, Box<dyn std::error::Error>> {
+        let networks = networks
+            .iter()
+            .map(|network| network.parse())
+            .collect::<Result<_, _>>()?;
+        Ok(TrustedProxies::Networks(networks))
+    }
+
+    fn from(address: &str) -> Result<PeerAddress, Box<dyn std::error::Error>> {
+        Ok(PeerAddress(Some(address.parse()?)))
+    }
+
+    /// The sender of a request from `peer` with these `X-Forwarded-For` lines.
+    fn seen(peer: &str, lines: &[&[u8]]) -> Result<(String, bool), Box<dyn std::error::Error>> {
+        let mut headers = HeaderMap::new();
+        for line in lines {
+            headers.append("x-forwarded-for", HeaderValue::from_bytes(line)?);
+        }
+        let proxies = trusted(&["10.0.0.0/16", "2001:db8:1::/48"])?;
+        let Sender {
+            ip,
+            is_trusted_proxy,
+        } = sender(&headers, from(peer)?, &proxies)?;
+        Ok((ip.to_string(), is_trusted_proxy))
+    }
+
+    #[test]
+    fn only_a_proxy_in_a_trusted_network_names_the_sender() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let named = |ip: &str| (ip.to_owned(), false);
+        let proxy = |ip: &str| (ip.to_owned(), true);
+        let balancer = "10.0.3.7:40100";
+        assert_eq!(seen(balancer, &[b"203.0.113.9"])?, named("203.0.113.9"));
+        // What the sender wrote itself stands left of what the balancer added.
+        assert_eq!(
+            seen(balancer, &[b"198.51.100.1, 203.0.113.9"])?,
+            named("203.0.113.9")
+        );
+        assert_eq!(
+            seen(balancer, &[b"10.0.9.9, 203.0.113.9"])?,
+            named("203.0.113.9")
+        );
+        assert_eq!(
+            seen(balancer, &[b"\xff\xfe, 203.0.113.9"])?,
+            named("203.0.113.9")
+        );
+        assert_eq!(
+            seen(balancer, &[b"198.51.100.1", b"203.0.113.9:4433"])?,
+            named("203.0.113.9")
+        );
+        // Several of our own proxies in a row.
+        assert_eq!(
+            seen(balancer, &[b"203.0.113.9, 10.0.8.8, 2001:db8:1::5"])?,
+            named("203.0.113.9")
+        );
+        assert_eq!(
+            seen("[::ffff:10.0.3.7]:40100", &[b"::ffff:203.0.113.9"])?,
+            named("203.0.113.9")
+        );
+        // Nobody credible named the sender, so it is the proxy, and marked as one.
+        for lines in [
+            &[][..],
+            &[b"".as_slice()],
+            &[b"10.0.9.9"],
+            &[b"unknown"],
+            &[b"203.0.113.9, unknown"],
+            &[b"203.0.113.9, \xff"],
+        ] {
+            assert_eq!(seen(balancer, lines)?, proxy("10.0.3.7"), "{lines:?}");
+        }
+        // From outside, the header is only a claim, also about our own network.
+        for claim in [b"198.51.100.1".as_slice(), b"10.0.3.7", b"unknown"] {
+            assert_eq!(seen("192.0.2.4:1234", &[claim])?, named("192.0.2.4"));
+        }
+        assert!(
+            sender(
+                &HeaderMap::new(),
+                PeerAddress(None),
+                &trusted(&["10.0.0.0/16"])?
+            )
+            .is_err()
         );
         Ok(())
     }
