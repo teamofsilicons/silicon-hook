@@ -55,7 +55,7 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
               what to share on the way.
             </p>
             <div className={styles.actions}>
-              <ButtonLink href={start} size="lg">Sign in to {appConfig.name}<ArrowRight size={16} strokeWidth={2} aria-hidden="true" /></ButtonLink>
+              <ButtonLink href={start} size="lg">{`Sign in to ${appConfig.name}`}<ArrowRight size={16} strokeWidth={2} aria-hidden="true" /></ButtonLink>
               <ButtonLink href="/" size="lg" variant="secondary">Back to the home page</ButtonLink>
             </div>
           </section>
@@ -84,7 +84,7 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
           {session && !error && !reason ? (
             <>
               <p className={styles.signedIn}>You are signed in as <strong>{session.account.display_name}</strong> ({session.account.id}).</p>
-              <ButtonLink href={back} size="lg">Continue to {appConfig.name}<ArrowRight size={16} strokeWidth={2} aria-hidden="true" /></ButtonLink>
+              <ButtonLink href={back} size="lg">{`Continue to ${appConfig.name}`}<ArrowRight size={16} strokeWidth={2} aria-hidden="true" /></ButtonLink>
               <ButtonLink href={`/auth/sign-in?prompt=select_account&return_to=${encodeURIComponent(back)}`} size="lg" variant="secondary">Use another account</ButtonLink>
             </>
           ) : (
