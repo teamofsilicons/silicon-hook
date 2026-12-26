@@ -602,8 +602,7 @@ mod tests {
             b"iam_public_id,accounts_uuid\ncos,8HV\nsi:a,not a uuid\nsi:b,8HV\nsi:c,8HV\nsi:b,zQo\nsi:d\n",
         )
         .err()
-        .map(|errors| errors.errors)
-        .unwrap_or_default();
+        .map_or_else(Vec::new, |errors| errors.errors);
         assert_eq!(errors.len(), 5, "{errors:?}");
         assert!(errors[0].starts_with("line 2: `cos` is not an IAM public id"));
         assert!(errors[1].starts_with("line 3: `not a uuid`"));

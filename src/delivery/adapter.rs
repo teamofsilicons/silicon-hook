@@ -88,23 +88,6 @@ pub fn proof_pause(failures: u32) -> Duration {
         .min(MAX_PROOF_PAUSE)
 }
 
-#[cfg(test)]
-mod pause_tests {
-    use std::time::Duration;
-
-    use super::proof_pause;
-
-    #[test]
-    fn proof_requests_pause_longer_after_each_failure_up_to_five_minutes() {
-        let seconds = |failures| proof_pause(failures).as_secs();
-        assert_eq!(
-            [0, 1, 2, 3, 4, 5, 40].map(seconds),
-            [30, 30, 60, 120, 240, 300, 300]
-        );
-        assert_eq!(proof_pause(u32::MAX), Duration::from_secs(300));
-    }
-}
-
 impl std::error::Error for DeliveryError {}
 
 struct CachedProof {
@@ -374,5 +357,22 @@ impl TingAdapter {
             .register_recipient(&proof, self.app_id(), recipient)
             .await
             .map_err(DeliveryError::Ting)
+    }
+}
+
+#[cfg(test)]
+mod pause_tests {
+    use std::time::Duration;
+
+    use super::proof_pause;
+
+    #[test]
+    fn proof_requests_pause_longer_after_each_failure_up_to_five_minutes() {
+        let seconds = |failures| proof_pause(failures).as_secs();
+        assert_eq!(
+            [0, 1, 2, 3, 4, 5, 40].map(seconds),
+            [30, 30, 60, 120, 240, 300, 300]
+        );
+        assert_eq!(proof_pause(u32::MAX), Duration::from_secs(300));
     }
 }

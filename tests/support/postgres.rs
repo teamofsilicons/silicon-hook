@@ -244,8 +244,7 @@ fn psql_binary() -> PathBuf {
 fn unique_suffix() -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|elapsed| elapsed.subsec_nanos())
-        .unwrap_or_default();
+        .map_or(0, |elapsed| elapsed.subsec_nanos());
     format!(
         "{}_{}_{nanos:x}",
         std::process::id(),

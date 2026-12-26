@@ -336,8 +336,7 @@ async fn jwks(State(state): State<Arc<Mutex<StubState>>>) -> Response {
     }
     let keys = state
         .lock()
-        .map(|state| state.keys.clone())
-        .unwrap_or_default();
+        .map_or_else(|_| Vec::new(), |state| state.keys.clone());
     Json(json!({"keys": keys.iter().map(|(kid, x)| json!({
         "kty": "OKP", "crv": "Ed25519", "x": URL_SAFE_NO_PAD.encode(x),
         "kid": kid, "use": "sig", "alg": "EdDSA"

@@ -232,7 +232,7 @@ mod tests {
         };
         assert_eq!(from_pem, verifying);
         assert_eq!(from_point, verifying);
-        assert!(!PublicKey::EcdsaP256(from_pem).to_spki_der()?.is_empty());
+        assert_ne!(PublicKey::EcdsaP256(from_pem).to_spki_der()?.len(), 0);
         Ok(())
     }
 }

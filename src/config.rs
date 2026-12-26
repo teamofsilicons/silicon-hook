@@ -1425,7 +1425,7 @@ mod tests {
             settings.ting.base_url.is_none(),
             "Ting is off unless its address is set"
         );
-        assert!(settings.obsolete_variables.is_empty());
+        assert_eq!(settings.obsolete_variables, Vec::<String>::new());
         assert_eq!(settings.server.trusted_proxies, TrustedProxies::Counted(0));
         assert_eq!(settings.policy.log_retention.as_secs(), 14 * 86_400);
         let debug = format!("{settings:?}");

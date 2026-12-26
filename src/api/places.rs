@@ -74,10 +74,10 @@ impl Places {
 
     async fn read(&self, body: Body) -> Result<Bytes, AppError> {
         to_bytes(body, self.largest_body).await.map_err(|error| {
-            if error
+            let cause = error
                 .source()
-                .is_some_and(|source| source.is::<LengthLimitError>())
-            {
+                .and_then(|cause| cause.downcast_ref::<LengthLimitError>());
+            if cause.is_some() {
                 AppError::PayloadTooLarge
             } else {
                 AppError::bad_request("invalid_request")

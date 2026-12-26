@@ -8,7 +8,7 @@ use anyhow::{Context as _, Result};
 use axum::body::Body;
 use http::{Method, Request, StatusCode};
 use serde_json::json;
-use silicon_hook::domain::UNVERIFIED_REQUESTS_PER_BLOCK;
+use silicon_hook::domain::safety::UNVERIFIED_REQUESTS_PER_BLOCK;
 use support::api::{PUBLIC_BASE_URL, TestApi};
 
 const BALANCER: &str = "10.0.3.7";

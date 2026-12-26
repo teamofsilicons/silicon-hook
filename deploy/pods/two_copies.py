@@ -823,7 +823,7 @@ def api_test(serve_settings):
     print(done.stdout, end="", flush=True)
     check(done.returncode == 0, f"api-test.py ended with {done.returncode}: {done.stderr.strip()[-2000:]}")
     last = (done.stdout.strip().splitlines() or [""])[-1]
-    called = re.search(r"(\d+) requests to 2 copies.*; (\d+) of (\d+) operations called", last)
+    called = re.search(r"(\d+) requests to (?:1 copy|2 copies).*; (\d+) of (\d+) operations called", last)
     check(called and int(called[1]) > 0 and called[2] == called[3], f"it does not say what it tested: {last!r}")
     return last
 

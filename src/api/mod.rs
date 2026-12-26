@@ -103,8 +103,7 @@ pub async fn serve(settings: ApiSettings, login: LoginRule) -> anyhow::Result<()
         .server
         .public_base_url
         .join("webhook")
-        .map(String::from)
-        .unwrap_or_default();
+        .map_or_else(|_| String::new(), String::from);
     tokio::spawn(async move { check_webhook_settings(&accounts, &webhook_url).await });
     let app = router(dependencies, &settings.server);
     let listener = tokio::net::TcpListener::bind(settings.server.bind_addr)

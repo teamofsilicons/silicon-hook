@@ -575,13 +575,12 @@ mod tests {
         let (_, _, contracts) = call(&api, get("/api/contracts", None)?).await?;
         let statuses = contracts["contracts"]
             .as_array()
-            .map(|items| {
+            .map_or_else(Vec::new, |items| {
                 items
                     .iter()
                     .map(|item| (item["api_version"].clone(), item["status"].clone()))
                     .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+            });
         assert_eq!(
             statuses,
             vec![
