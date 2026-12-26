@@ -1,5 +1,5 @@
 # .github/workflows/backend.yml in the app's repo. Checks every pull request, and brings every merge to main live.
-# How it works and what to do when it is stuck: DEPLOYS.md in teamofsilicons/silicon-infrastructure.
+# The shared workflow builds and tests first, then deploys only when SILICON_DEPLOYS is on.
 name: Backend
 
 on:
