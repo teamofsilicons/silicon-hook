@@ -1,5 +1,7 @@
 //! Periodic bounded and fair retention maintenance.
 
+use tokio::sync::watch;
+
 use crate::{
     config::MaintenanceSettings,
     infrastructure::postgres::{
@@ -7,13 +9,13 @@ use crate::{
     },
 };
 
-pub(super) async fn run_maintenance_cycle(store: &PostgresStore, settings: &MaintenanceSettings) {
-    if let Err(error) = sqlx::query("SELECT * FROM hook_private.contract_status('v1', false)")
-        .execute(store.pool())
-        .await
-    {
-        tracing::warn!(%error, "contract lifecycle check failed");
-    }
+/// Cleans up once, unless another worker is doing it. Ends early, after the
+/// batch that runs, when `stopping` turns true.
+pub(super) async fn run_maintenance_cycle(
+    store: &PostgresStore,
+    settings: &MaintenanceSettings,
+    stopping: &watch::Receiver<bool>,
+) {
     let batch_size = match u32::try_from(settings.batch_size.get()) {
         Ok(batch_size) => batch_size,
         Err(_error) => {
@@ -21,17 +23,40 @@ pub(super) async fn run_maintenance_cycle(store: &PostgresStore, settings: &Main
             return;
         }
     };
+    let mut turn = match store.take_retention_turn().await {
+        Ok(Some(turn)) => turn,
+        Ok(None) => {
+            tracing::debug!("another worker cleans up");
+            return;
+        }
+        Err(error) => {
+            tracing::error!(
+                error_code = error.diagnostic_code(),
+                "retention maintenance could not start"
+            );
+            return;
+        }
+    };
+    if let Err(error) = sqlx::query("SELECT * FROM hook_private.contract_status('v1', false)")
+        .execute(turn.connection())
+        .await
+    {
+        tracing::warn!(%error, "contract lifecycle check failed");
+    }
     let mut active_tasks = [true; MaintenanceTask::ALL.len()];
     let mut result = MaintenanceResult::default();
     let mut failed_tasks = 0_u8;
 
-    for _round in 0..settings.batches_per_cycle.get() {
+    'cycle: for _round in 0..settings.batches_per_cycle.get() {
         for (index, task) in MaintenanceTask::ALL.into_iter().enumerate() {
             if !active_tasks[index] {
                 continue;
             }
+            if *stopping.borrow() {
+                break 'cycle;
+            }
 
-            match store.run_maintenance_task(task, batch_size).await {
+            match turn.run(task, batch_size).await {
                 Ok(batch) => {
                     add_batch(&mut result, task, batch);
                     active_tasks[index] = batch.more_work;
@@ -54,6 +79,13 @@ pub(super) async fn run_maintenance_cycle(store: &PostgresStore, settings: &Main
         tokio::task::yield_now().await;
     }
 
+    if let Err(error) = turn.give_back().await {
+        // Its connection is closed instead, which frees the turn as well.
+        tracing::warn!(
+            error_code = error.diagnostic_code(),
+            "the retention turn was not given back"
+        );
+    }
     log_result(
         result,
         active_tasks.iter().copied().any(std::convert::identity),
