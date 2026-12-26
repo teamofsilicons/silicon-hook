@@ -153,6 +153,8 @@ def start(name, command, settings, image=None, memory="256m"):
     arguments = ["run", "-d", "--name", f"{RUN}-{name}", "--label", f"tos-hook-run={RUN}",
                  "--network", f"container:{RUN}-postgres", "--read-only", "--tmpfs", "/tmp:size=16m",
                  "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", memory,
+                 # A pod has no swap. Without this, Docker would add as much again.
+                 "--memory-swap", memory,
                  "--volume", f"{RUN}-certificates:{CERTIFICATES}:ro"]
     for setting, value in settings.items():
         arguments += ["--env", f"{setting}={value}"]
@@ -812,6 +814,106 @@ def slow_uploads(token, ingress, accepted):
     return f"100 uploads of 1 MiB and 100 small ones left open; 40 small requests meanwhile, the slowest {slowest * 1000:.0f} ms"
 
 
+MOST_MEMORY = 200  # MiB, of the 256 of a pod
+
+
+def watch_memory(name):
+    """Writes down the most memory a copy had at any moment, as Linux counts it for the limit.
+    Watched from outside, because the image has no shell and a killed copy takes its numbers with it."""
+    whole = docker("inspect", "-f", "{{.Id}}", f"{RUN}-{name}").stdout.strip()
+    docker("run", "-d", "--name", f"{RUN}-memory", "--label", f"tos-hook-run={RUN}", "--volume", "/sys/fs/cgroup:/cgroup:ro",
+           "--entrypoint", "sh", POSTGRES, "-c",
+           f"peak=$(find /cgroup -path '*{whole}*/memory.peak' | head -1); while cat $peak; do sleep 0.1; done")
+
+
+def most_memory():
+    seen = [int(line) for line in docker("logs", f"{RUN}-memory").stdout.split()]
+    check(seen, "nothing counted the memory")
+    return max(seen) / 2**20
+
+
+def read_slowly(count, path, token):
+    """Asks `count` times at once and reads 1 KiB of each answer a second. It runs next to the copy,
+    because Docker's own forwarding would take in most of an answer at once."""
+    ask = f"printf 'GET {path} HTTP/1.1\\r\\nHost: hook\\r\\nAuthorization: Bearer {token}\\r\\n\\r\\n'; sleep 600"
+    docker("run", "-d", "--name", f"{RUN}-slow", "--label", f"tos-hook-run={RUN}", "--network", f"container:{RUN}-postgres",
+           "--entrypoint", "sh", POSTGRES, "-c",
+           f"for n in $(seq {count}); do ({{ {ask}; }} | nc 127.0.0.1 {STRICT} "
+           "| while dd bs=1024 count=1; do sleep 1; done >/dev/null 2>&1) & done; wait")
+
+
+@point("large pages: many readers at once, some very slow, stay inside 256 MiB")
+def large_pages(serve_settings, token, accepted):
+    """Runs against a copy of its own, so that its memory shows only this."""
+    other = control("POST", "/accounts/token", {"uuid": CUSTODIAN})["access_token"]
+    said, wrong = [], []
+    # JSON writes the second one six times as long.
+    for kind, body in (("plain text", b"x" * 2**20), ("control characters", b"\x01" * 2**20)):
+        hook = open_hook(COPY_1, token, f"Large {kind}")
+        sent = []
+        for _ in range(16):
+            status, receipt = call(COPY_1, "POST", f"/silicon/{SILICON}/{hook['endpoint_key']}", body)
+            check(status == 200, f"a webhook answered {status}: {receipt}")
+            sent.append(receipt["receipt_id"])
+        accepted[0] += len(sent)
+        address = f"/api/v3/silicons/{SILICON}/hooks/{hook['id']}/events?limit=100"
+        start("pages", ["serve"], {**serve_settings, "HOOK_BIND_ADDR": f"0.0.0.0:{STRICT}"})
+        failed, times, small = [], [], []
+        try:
+            wait_status(STRICT, "/readyz", 200, name="pages")
+            watch_memory("pages")
+            read_slowly(30, address, token)
+            time.sleep(3)
+
+            def page(address):
+                begun = time.monotonic()
+                status, found = call(STRICT, "GET", address, token=other)
+                times.append(time.monotonic() - begun)
+                check(status == 200 and found["items"], f"a page answered {status}: {str(found)[:200]}")
+                return found
+
+            def attempt(ask, *args):
+                try:
+                    return ask(*args)
+                except Exception as error:
+                    failed.append(f"{type(error).__name__}: {error}")
+
+            with concurrent.futures.ThreadPoolExecutor(20) as pool:
+                pages = [pool.submit(attempt, page, address) for _ in range(40)]
+                while not all(asked.done() for asked in pages):
+                    begun = time.monotonic()
+                    asked = attempt(call, STRICT, "GET", f"/api/v3/silicons/{SILICON}/hooks", None, token)
+                    small.append(time.monotonic() - begun)
+                    if asked and asked[0] != 200:
+                        failed.append(f"a small request answered {asked}")
+                    time.sleep(0.1)
+            # A short page is not the end: following the cursor gives every event once.
+            found, at = [], address
+            while at and not failed:
+                read = attempt(page, at) or {"items": [], "next_cursor": None}
+                found += [event["id"] for event in read["items"]]
+                at = read["next_cursor"] and f"{address}&cursor={read['next_cursor']}"
+            state = docker("inspect", "-f", "{{.State.Running}} {{.State.OOMKilled}}", f"{RUN}-pages").stdout.strip()
+            most = most_memory()
+        finally:
+            for name in ("slow", "memory", "pages"):
+                remove(name)
+        said.append(f"{kind}: at most {most:.0f} MiB; {len(pages)} full pages read next to 30 slow readers, the slowest in "
+                    f"{max(times, default=0):.1f} s; the slowest of {len(small)} small requests {max(small):.2f} s")
+        if state != "true false":
+            wrong.append(f"{kind}: the copy is gone (running, killed for memory: {state})")
+        if most > MOST_MEMORY:
+            wrong.append(f"{kind}: more than {MOST_MEMORY} MiB")
+        if failed:
+            wrong.append(f"{kind}: {len(failed)} requests failed, for example {failed[:2]}")
+        elif sorted(found) != sorted(sent):
+            wrong.append(f"{kind}: {len(found)} events in all pages, {len(sent)} were sent")
+        if max(small) > 1:
+            wrong.append(f"{kind}: a small request took {max(small):.1f} s")
+    check(not wrong, "; ".join(wrong) + "\n        " + "\n        ".join(said))
+    return "\n        ".join(said)
+
+
 def usage(name):
     return docker("stats", "--no-stream", "--format", "{{.MemUsage}}, {{.CPUPerc}} of one processor", f"{RUN}-{name}").stdout.strip()
 
@@ -1040,6 +1142,7 @@ def main():
         idle(settings["worker"])
         rush(ingress, accepted)
         slow_uploads(token, ingress, accepted)
+        large_pages({**settings["serve"], **test_only}, token, accepted)
         if WITH_API_TEST:
             api_test({**settings["serve"], **test_only})
         moved_database({**settings["serve"], **test_only}, {**settings["migrate"], "HOOK_ENVIRONMENT": "development"})
