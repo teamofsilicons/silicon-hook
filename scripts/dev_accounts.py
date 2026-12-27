@@ -255,7 +255,7 @@ def ensure_keys(config, secrets):
 def ensure_webhook(config, secrets):
     """Points Hook's app webhook at the local API with a secret this script knows."""
     creds = (config.app_id, config.app_secret(config.app_id))
-    base = f"{config.accounts_api_url}/v1/apps/{config.app_id}/webhook"
+    base = f"{config.accounts_api_url}/apps/{config.app_id}/webhook"
     status, current, _ = http("GET", base, basic=creds)
     if status != 200:
         raise Failure(f"GET {base} answered {status}: {current}")
@@ -289,7 +289,7 @@ def ensure_webhook(config, secrets):
 
 def remove_webhook(config):
     creds = (config.app_id, config.app_secret(config.app_id))
-    base = f"{config.accounts_api_url}/v1/apps/{config.app_id}/webhook"
+    base = f"{config.accounts_api_url}/apps/{config.app_id}/webhook"
     status, current, _ = http("GET", base, basic=creds)
     if status == 200 and current.get("url") == config.webhook_url:
         status, body, _ = http("DELETE", base, basic=creds)
@@ -302,7 +302,7 @@ def remove_webhook(config):
 def prove_webhook(config):
     """Queues a ping at the stack and waits until Hook acknowledged it."""
     creds = (config.app_id, config.app_secret(config.app_id))
-    base = f"{config.accounts_api_url}/v1/apps/{config.app_id}/webhook"
+    base = f"{config.accounts_api_url}/apps/{config.app_id}/webhook"
     status, queued, _ = http("POST", f"{base}/test", basic=creds,
                              headers={"Idempotency-Key": f"hook-dev-{uuid.uuid4()}"})
     if status not in (200, 201, 202):
@@ -512,7 +512,7 @@ def status(config):
     result = describe(config)
     try:
         creds = (config.app_id, config.app_secret(config.app_id))
-        code, webhook, _ = http("GET", f"{config.accounts_api_url}/v1/apps/{config.app_id}/webhook", basic=creds)
+        code, webhook, _ = http("GET", f"{config.accounts_api_url}/apps/{config.app_id}/webhook", basic=creds)
         result["stack_webhook"] = {"url": webhook.get("url"), "secret_set": webhook.get("secret_set")} if code == 200 else code
     except Failure as error:
         result["stack_webhook"] = str(error)

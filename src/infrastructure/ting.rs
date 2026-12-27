@@ -326,7 +326,7 @@ impl TingClient {
         } else {
             prepared_body
         };
-        let (status, body) = self.post("/v1/tings", wire_body, proof).await?;
+        let (status, body) = self.post("/tings", wire_body, proof).await?;
         if !matches!(status, 200 | 202) {
             return Err(TingError::InvalidResponse);
         }
@@ -351,7 +351,7 @@ impl TingClient {
         let body =
             serde_json::to_vec(&serde_json::json!({"app_id": app_id, "for": recipient.uuid}))
                 .map_err(|_| TingError::InvalidInput("invalid_ting_registration"))?;
-        let (status, response) = self.post("/v1/subscriptions", &body, proof).await?;
+        let (status, response) = self.post("/subscriptions", &body, proof).await?;
         if !matches!(status, 200 | 201) {
             return Err(TingError::InvalidResponse);
         }
@@ -384,7 +384,7 @@ impl TingClient {
         }
         let body = serde_json::to_vec(&serde_json::json!({"app_id": app_id, "id": ting_id}))
             .map_err(|_| TingError::InvalidInput("invalid_ting_receipt"))?;
-        let (status, body) = self.post("/v1/sent/query", &body, proof).await?;
+        let (status, body) = self.post("/sent/query", &body, proof).await?;
         if status != 200 {
             return Err(TingError::InvalidResponse);
         }
@@ -706,7 +706,7 @@ mod tests {
     async fn sends_stable_bytes_and_upgrades_only_the_type_on_queued_legacy_sends() -> TestResult {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/v1/tings"))
+            .and(path("/tings"))
             .and(header("authorization", "Bearer sap_fixture-proof"))
             .respond_with(ResponseTemplate::new(202).set_body_json(acceptance("key-fixture")))
             .expect(4)
@@ -738,7 +738,7 @@ mod tests {
     async fn enrolment_must_confirm_the_requested_recipient() -> TestResult {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/v1/subscriptions"))
+            .and(path("/subscriptions"))
             .respond_with(ResponseTemplate::new(201).set_body_json(json!({
                 "id":"sub_fixture","app_id":"hook","for":"zQo","active":true})))
             .mount(&server)
@@ -762,7 +762,7 @@ mod tests {
     async fn enrolment_accepts_tings_uuid_string_response() -> TestResult {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/v1/subscriptions"))
+            .and(path("/subscriptions"))
             .and(header("authorization", "Bearer sap_fixture-proof"))
             .respond_with(ResponseTemplate::new(201).set_body_json(json!({
                 "id":"sub_fixture","app_id":"hook","for":"8HV","active":true,
@@ -790,7 +790,7 @@ mod tests {
             "read":false,"silent":false,"deliveries":[{"webhook_id":"hook_a","delivery_acked":true,"read_acked":false}],
             "deliveries_next_cursor":"another-page"});
         Mock::given(method("POST"))
-            .and(path("/v1/sent/query"))
+            .and(path("/sent/query"))
             .respond_with(ResponseTemplate::new(200).set_body_json(&detail))
             .mount(&server)
             .await;
@@ -824,13 +824,13 @@ mod tests {
         let destination = MockServer::start().await;
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/v1/tings"))
+            .and(path("/tings"))
             .respond_with(ResponseTemplate::new(307).insert_header("location", destination.uri()))
             .mount(&server)
             .await;
         let client = TingClient::new(&server.uri(), Duration::from_secs(2))?;
         assert!(matches!(
-            client.post("/v1/tings", b"{}", &proof()).await,
+            client.post("/tings", b"{}", &proof()).await,
             Err(TingError::Rejected { status: 307, .. })
         ));
         assert!(
@@ -842,14 +842,14 @@ mod tests {
         );
         server.reset().await;
         Mock::given(method("POST"))
-            .and(path("/v1/tings"))
+            .and(path("/tings"))
             .respond_with(
                 ResponseTemplate::new(200).set_body_bytes(vec![b'x'; MAX_RESPONSE_BYTES + 1]),
             )
             .mount(&server)
             .await;
         assert!(matches!(
-            client.post("/v1/tings", b"{}", &proof()).await,
+            client.post("/tings", b"{}", &proof()).await,
             Err(TingError::ResponseTooLarge)
         ));
         Ok(())

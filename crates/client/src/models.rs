@@ -93,7 +93,7 @@ pub struct AccountRef {
     pub id: Option<String>,
 }
 
-/// How to sign in to this Hook (`GET /api/v3/auth/accounts`). Public.
+/// How to sign in to this Hook (`GET /api/auth/accounts`). Public.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct SignInInformation {
     /// Hook's app id at Silicon Accounts (the access token audience).
@@ -134,7 +134,7 @@ pub struct LoginStatus {
     pub message: Option<String>,
 }
 
-/// Whether this Hook delivers events through Ting (`GET /api/v3/delivery`).
+/// Whether this Hook delivers events through Ting (`GET /api/delivery`).
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct DeliveryStatus {
     /// True when `SILICON_TING_BACKEND_URL` is set on the server.
@@ -411,7 +411,7 @@ impl GrantLevel {
     }
 }
 
-/// A Silicon the caller can open (`GET /api/v3/silicons`).
+/// A Silicon the caller can open (`GET /api/silicons`).
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct AccessibleSilicon {
     /// The Silicon.
@@ -447,7 +447,7 @@ pub struct Grant {
     pub updated_at: String,
 }
 
-/// Who has access to a Silicon's hooks (`GET /api/v3/silicons/{s}/access`).
+/// Who has access to a Silicon's hooks (`GET /api/silicons/{s}/access`).
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct AccessSummary {
     /// The Silicon.

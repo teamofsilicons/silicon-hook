@@ -26,7 +26,7 @@ use crate::{
     request_context,
 };
 
-/// `GET /api/v3/auth/accounts`: how to sign in to Hook. Public.
+/// `GET /api/auth/accounts`: how to sign in to Hook. Public.
 pub(super) async fn sign_in_information(
     Extension(state): Extension<ApiState>,
 ) -> Result<(HeaderMap, Json<serde_json::Value>), AppError> {
@@ -65,7 +65,7 @@ pub(super) async fn sign_in_information(
     ))
 }
 
-/// `GET /api/v3/auth/status`: who the bearer token belongs to.
+/// `GET /api/auth/status`: who the bearer token belongs to.
 pub(super) async fn status(
     Extension(state): Extension<ApiState>,
     headers: HeaderMap,
@@ -114,7 +114,7 @@ struct SiliconItem {
     custodian: Option<String>,
 }
 
-/// `GET /api/v3/silicons`: the Silicons the caller can open.
+/// `GET /api/silicons`: the Silicons the caller can open.
 pub(super) async fn list_silicons(
     Extension(state): Extension<ApiState>,
     headers: HeaderMap,
@@ -179,7 +179,7 @@ fn grant_item(grant: &GrantRecord, accounts: &[AccountRecord]) -> GrantItem {
     }
 }
 
-/// `GET /api/v3/silicons/{s}/access`: who has access to the Silicon's hooks.
+/// `GET /api/silicons/{s}/access`: who has access to the Silicon's hooks.
 pub(super) async fn access(
     Extension(state): Extension<ApiState>,
     Path(silicon): Path<String>,
@@ -220,7 +220,7 @@ pub(super) struct GrantRequest {
     level: String,
 }
 
-/// `PUT /api/v3/silicons/{s}/access/{account}`: grant or change access.
+/// `PUT /api/silicons/{s}/access/{account}`: grant or change access.
 pub(super) async fn grant(
     Extension(state): Extension<ApiState>,
     Path((silicon, account)): Path<(String, String)>,
@@ -254,7 +254,7 @@ pub(super) async fn grant(
     })))
 }
 
-/// `DELETE /api/v3/silicons/{s}/access/{account}`: revoke a grant, or leave
+/// `DELETE /api/silicons/{s}/access/{account}`: revoke a grant, or leave
 /// one's own (`{account}` = `me`).
 pub(super) async fn revoke(
     Extension(state): Extension<ApiState>,
@@ -281,7 +281,7 @@ fn allow_item(entry: &AllowRecord, accounts: &[AccountRecord]) -> serde_json::Va
     })
 }
 
-/// `GET /api/v3/silicons/{s}/allow-list`.
+/// `GET /api/silicons/{s}/allow-list`.
 pub(super) async fn allow_list(
     Extension(state): Extension<ApiState>,
     Path(silicon): Path<String>,
@@ -299,7 +299,7 @@ pub(super) async fn allow_list(
     })))
 }
 
-/// `PUT /api/v3/silicons/{s}/allow-list/{account}`.
+/// `PUT /api/silicons/{s}/allow-list/{account}`.
 pub(super) async fn allow(
     Extension(state): Extension<ApiState>,
     Path((silicon, account)): Path<(String, String)>,
@@ -317,7 +317,7 @@ pub(super) async fn allow(
     Ok(Json(allow_item(&entry, &[record])))
 }
 
-/// `DELETE /api/v3/silicons/{s}/allow-list/{account}`.
+/// `DELETE /api/silicons/{s}/allow-list/{account}`.
 pub(super) async fn disallow(
     Extension(state): Extension<ApiState>,
     Path((silicon, account)): Path<(String, String)>,
@@ -335,7 +335,7 @@ pub(super) async fn disallow(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// `POST /api/v3/silicons/{s}/hooks/accounts`: prepare the hook that receives
+/// `POST /api/silicons/{s}/hooks/accounts`: prepare the hook that receives
 /// the Silicon's own Silicon Accounts events, and say how to finish.
 pub(super) async fn connect_accounts_hook(
     Extension(state): Extension<ApiState>,
@@ -371,7 +371,7 @@ fn next_steps(actor: &Actor, silicon: &SiliconRef, hook_id: &str, url: &str) -> 
     serde_json::json!({
         "set_webhook": set_command,
         "store_secret": format!(
-            "PATCH /api/v3/silicons/{silicon_id}/hooks/{hook_id} with {{\"signature\": {{\"secret\": \"<the whsec_ secret Silicon Accounts printed>\"}}}} (the Hook CLI's set-secret command does this)"
+            "PATCH /api/silicons/{silicon_id}/hooks/{hook_id} with {{\"signature\": {{\"secret\": \"<the whsec_ secret Silicon Accounts printed>\"}}}} (the Hook CLI's set-secret command does this)"
         ),
         "explanation": format!(
             "Hosted Silicon Accounts delivers a Silicon’s own notifications through Ting. See {}. The direct webhook commands apply only to Accounts installations supporting Silicon webhooks.",

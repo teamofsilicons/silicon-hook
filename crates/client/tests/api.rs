@@ -188,7 +188,7 @@ async fn hooks_and_history_use_the_v3_paths_with_bearer_and_idempotency() -> Tes
     let fixture = Fixture::start().await?;
     let client = fixture.client();
     fixture.respond(
-        "GET /api/v3/silicons/Sx1/hooks",
+        "GET /api/silicons/Sx1/hooks",
         StatusCode::OK,
         json!({"items": [hook(HOOK_ID)]}),
     );
@@ -196,7 +196,7 @@ async fn hooks_and_history_use_the_v3_paths_with_bearer_and_idempotency() -> Tes
     assert_eq!(hooks.items[0].silicon.uuid, "Sx1");
     assert_eq!(hooks.items[0].created_by.kind, AccountKind::Silicon);
     fixture.respond(
-        &format!("POST /api/v3/silicons/si:cos/hooks/{HOOK_ID}/endpoint/rotate"),
+        &format!("POST /api/silicons/si:cos/hooks/{HOOK_ID}/endpoint/rotate"),
         StatusCode::OK,
         hook(HOOK_ID),
     );
@@ -205,7 +205,7 @@ async fn hooks_and_history_use_the_v3_paths_with_bearer_and_idempotency() -> Tes
         .rotate_endpoint("si:cos", HOOK_ID.parse()?, &key)
         .await?;
     fixture.respond(
-        "PATCH /api/v3/silicons/si:cos/hooks",
+        "PATCH /api/silicons/si:cos/hooks",
         StatusCode::OK,
         json!({"items": [hook(HOOK_ID)]}),
     );
@@ -213,7 +213,7 @@ async fn hooks_and_history_use_the_v3_paths_with_bearer_and_idempotency() -> Tes
         .set_enabled("si:cos", &[HOOK_ID.parse()?], false, &Mutation::new())
         .await?;
     fixture.respond(
-        &format!("GET /api/v3/silicons/si:cos/hooks/{HOOK_ID}/events"),
+        &format!("GET /api/silicons/si:cos/hooks/{HOOK_ID}/events"),
         StatusCode::OK,
         json!({"items": [], "next_cursor": null}),
     );
@@ -221,7 +221,7 @@ async fn hooks_and_history_use_the_v3_paths_with_bearer_and_idempotency() -> Tes
         .events("si:cos", Some(HOOK_ID.parse()?), 5, Some("c1"))
         .await?;
     fixture.respond(
-        "GET /api/v3/silicons/si:cos/blocked-requests",
+        "GET /api/silicons/si:cos/blocked-requests",
         StatusCode::OK,
         json!({"items": [], "next_cursor": "c2"}),
     );
@@ -244,28 +244,28 @@ async fn hooks_and_history_use_the_v3_paths_with_bearer_and_idempotency() -> Tes
         vec![
             (
                 "GET",
-                "/api/v3/silicons/Sx1/hooks",
+                "/api/silicons/Sx1/hooks",
                 Some("include_deleted=true")
             ),
             (
                 "POST",
-                &*format!("/api/v3/silicons/si:cos/hooks/{HOOK_ID}/endpoint/rotate"),
+                &*format!("/api/silicons/si:cos/hooks/{HOOK_ID}/endpoint/rotate"),
                 None
             ),
-            ("PATCH", "/api/v3/silicons/si:cos/hooks", None),
+            ("PATCH", "/api/silicons/si:cos/hooks", None),
             (
                 "GET",
-                &*format!("/api/v3/silicons/si:cos/hooks/{HOOK_ID}/events"),
+                &*format!("/api/silicons/si:cos/hooks/{HOOK_ID}/events"),
                 Some("limit=5&cursor=c1")
             ),
             (
                 "GET",
-                "/api/v3/silicons/si:cos/blocked-requests",
+                "/api/silicons/si:cos/blocked-requests",
                 Some("limit=10")
             ),
             (
                 "DELETE",
-                &*format!("/api/v3/silicons/si:cos/hooks/{HOOK_ID}"),
+                &*format!("/api/silicons/si:cos/hooks/{HOOK_ID}"),
                 None
             ),
         ]
@@ -290,13 +290,13 @@ async fn access_allow_list_and_accounts_hook_calls() -> TestResult {
     let client = fixture.client();
     let account = json!({"uuid": "Cz9", "kind": "carbon", "id": "c:ada"});
     fixture.respond(
-        "GET /api/v3/silicons",
+        "GET /api/silicons",
         StatusCode::OK,
         json!({"items": [{"silicon": silicon(), "access": "custodian", "custodian": "Cz9"}]}),
     );
     assert_eq!(client.silicons().await?.items[0].access, "custodian");
     fixture.respond(
-        "GET /api/v3/silicons/si:cos/access",
+        "GET /api/silicons/si:cos/access",
         StatusCode::OK,
         json!({"silicon": silicon(), "you": {"account": account, "access": "custodian"},
                "custodian": account, "grants": []}),
@@ -306,7 +306,7 @@ async fn access_allow_list_and_accounts_hook_calls() -> TestResult {
     let grant = json!({"account": {"uuid": "Bb2", "kind": "carbon", "id": "c:bob"}, "level": "view",
         "granted_by": account, "created_at": "2026-10-10T00:00:00Z", "updated_at": "2026-10-10T00:00:00Z"});
     fixture.respond(
-        "PUT /api/v3/silicons/si:cos/access/c:bob",
+        "PUT /api/silicons/si:cos/access/c:bob",
         StatusCode::OK,
         json!({"silicon": silicon(), "grant": grant}),
     );
@@ -323,7 +323,7 @@ async fn access_allow_list_and_accounts_hook_calls() -> TestResult {
         Err(Error::Invalid(_))
     ));
     fixture.respond(
-        "PUT /api/v3/silicons/si:cos/allow-list/si:friend",
+        "PUT /api/silicons/si:cos/allow-list/si:friend",
         StatusCode::OK,
         json!({"account": {"uuid": "Ff3", "kind": "silicon", "id": "si:friend"}, "added_by": "Cz9", "created_at": "2026-10-10T00:00:00Z"}),
     );
@@ -338,7 +338,7 @@ async fn access_allow_list_and_accounts_hook_calls() -> TestResult {
     );
     client.disallow("si:cos", "si:friend").await?;
     fixture.respond(
-        "POST /api/v3/silicons/si:cos/hooks/accounts",
+        "POST /api/silicons/si:cos/hooks/accounts",
         StatusCode::OK,
         json!({"hook": hook(HOOK_ID), "next_steps": {"set_webhook": "silicon-accounts webhook set https://x", "store_secret": "PATCH ...", "explanation": "..."}}),
     );
@@ -359,14 +359,14 @@ async fn access_allow_list_and_accounts_hook_calls() -> TestResult {
     assert_eq!(
         summary,
         vec![
-            "GET /api/v3/silicons",
-            "GET /api/v3/silicons/si:cos/access",
-            "PUT /api/v3/silicons/si:cos/access/c:bob",
-            "DELETE /api/v3/silicons/si:cos/access/c:bob",
-            "DELETE /api/v3/silicons/si:cos/access/me",
-            "PUT /api/v3/silicons/si:cos/allow-list/si:friend",
-            "DELETE /api/v3/silicons/si:cos/allow-list/si:friend",
-            "POST /api/v3/silicons/si:cos/hooks/accounts",
+            "GET /api/silicons",
+            "GET /api/silicons/si:cos/access",
+            "PUT /api/silicons/si:cos/access/c:bob",
+            "DELETE /api/silicons/si:cos/access/c:bob",
+            "DELETE /api/silicons/si:cos/access/me",
+            "PUT /api/silicons/si:cos/allow-list/si:friend",
+            "DELETE /api/silicons/si:cos/allow-list/si:friend",
+            "POST /api/silicons/si:cos/hooks/accounts",
         ]
     );
     assert_eq!(seen[2].body, json!({"level": "view"}));
@@ -382,7 +382,7 @@ async fn sign_in_status_and_delivery_answers() -> TestResult {
     assert!(!status.authenticated);
     assert!(fixture.take().is_empty());
     fixture.respond(
-        "GET /api/v3/auth/status",
+        "GET /api/auth/status",
         StatusCode::UNAUTHORIZED,
         json!({"error": {"code": "session_ended", "message": "This sign-in ended.", "request_id": "r1"}}),
     );
@@ -390,7 +390,7 @@ async fn sign_in_status_and_delivery_answers() -> TestResult {
     assert!(!status.authenticated);
     assert_eq!(status.reason.as_deref(), Some("session_ended"));
     fixture.respond(
-        "GET /api/v3/auth/status",
+        "GET /api/auth/status",
         StatusCode::OK,
         json!({"authenticated": true, "app_id": "hook", "uuid": "Sx1", "id": "si:cos", "kind": "silicon"}),
     );
@@ -400,20 +400,20 @@ async fn sign_in_status_and_delivery_answers() -> TestResult {
         (true, Some("Sx1"), Some(AccountKind::Silicon))
     );
     fixture.respond(
-        "GET /api/v3/auth/accounts",
+        "GET /api/auth/accounts",
         StatusCode::OK,
         json!({"app_id": "hook", "accounts_url": "http://localhost:9590", "token": {}, "sign_in": {}, "delivery": "disabled"}),
     );
     let information = fixture.base.sign_in_information().await?;
     assert_eq!(information.delivery.as_deref(), Some("disabled"));
     fixture.respond(
-        "GET /api/v3/delivery",
+        "GET /api/delivery",
         StatusCode::OK,
         json!({"enabled": false, "reason": "Delivery through Ting is turned off on this Hook."}),
     );
     assert!(!fixture.client().delivery_status().await?.enabled);
     fixture.respond(
-        "GET /api/v3/silicons/si:cos/events/0198c21a-6330-7000-8000-000000000001/publication",
+        "GET /api/silicons/si:cos/events/0198c21a-6330-7000-8000-000000000001/publication",
         StatusCode::OK,
         json!({"event_id": "0198c21a-6330-7000-8000-000000000001", "state": "delivery_disabled", "detail": "off"}),
     );
@@ -423,7 +423,7 @@ async fn sign_in_status_and_delivery_answers() -> TestResult {
         .await?;
     assert_eq!(publication.state, PublicationState::DeliveryDisabled);
     fixture.respond(
-        "POST /api/v3/delivery/recipient",
+        "POST /api/delivery/recipient",
         StatusCode::CONFLICT,
         json!({"error": {"code": "delivery_disabled", "message": "Delivery through Ting is turned off."}}),
     );
@@ -436,7 +436,7 @@ async fn sign_in_status_and_delivery_answers() -> TestResult {
     let seen = fixture.take();
     let accounts = seen
         .iter()
-        .find(|s| s.path == "/api/v3/auth/accounts")
+        .find(|s| s.path == "/api/auth/accounts")
         .expect("discovery");
     assert_eq!(accounts.authorization, None, "discovery is public");
     Ok(())
@@ -446,7 +446,7 @@ async fn sign_in_status_and_delivery_answers() -> TestResult {
 async fn hook_refusals_keep_code_message_details_hint_request_id_and_retry_after() -> TestResult {
     let fixture = Fixture::start().await?;
     fixture.respond_with(
-        "GET /api/v3/silicons/si:cos/hooks",
+        "GET /api/silicons/si:cos/hooks",
         StatusCode::TOO_MANY_REQUESTS,
         &[("retry-after", "7")],
         json!({"error": {"code": "rate_limited", "message": "Too many requests.", "details": "slow down", "hint": "wait", "request_id": "req-9"}}),
@@ -484,7 +484,7 @@ async fn hook_refusals_keep_code_message_details_hint_request_id_and_retry_after
     );
     assert_eq!(error.hint(), Some("wait"));
     fixture.respond(
-        "GET /api/v3/silicons/si:cos/hooks",
+        "GET /api/silicons/si:cos/hooks",
         StatusCode::UNAUTHORIZED,
         json!({"error": {"code": "token_expired", "message": "expired"}}),
     );

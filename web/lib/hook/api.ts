@@ -14,7 +14,7 @@ export type Access = { silicon: Account; you: { account: Account; access: string
 export type AllowList = { silicon: Account; items: { account: Account; created_by: Account; created_at: string }[] };
 export type Publication = { event_id: string; state: string; detail?: string; recipient?: string; delivery?: string; silent?: boolean | null; attempts?: number; accepted_at?: string | null; next_attempt_at?: string; expires_at?: string; last_error_code?: string | null; recipient_status_error?: string | null; recipient_receipt?: { deliveries: { webhook_id: string; delivery_acked: boolean; read_acked: boolean }[]; read: boolean; more_destinations: boolean } | null };
 
-export const SILICONS = "/api/v3/silicons";
+export const SILICONS = "/api/silicons";
 export const scope = (uuid: string, suffix = "") => `${SILICONS}/${encodeURIComponent(uuid)}${suffix}`;
 
 export const keys = {

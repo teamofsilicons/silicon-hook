@@ -70,7 +70,7 @@ test("a custodian manages hooks, inspects real signed and blocked deliveries, an
   const friendPage = await friend.newPage(); await signIn(friendPage, runAccounts().friend.email, "/hooks");
   await expect(friendPage.getByRole("listitem").filter({hasText: "Release events"})).toBeVisible();
   await expect(friendPage.getByRole("button", {name: "New hook", exact: true})).toHaveCount(0);
-  const denied = await friend.request.post(`${BASE}/api/api/v3/silicons/${silicon.uuid}/hooks`, {headers: sameOrigin({"Idempotency-Key": randomUUID()}), data: {name: "Denied"}});
+  const denied = await friend.request.post(`${BASE}/api/api/silicons/${silicon.uuid}/hooks`, {headers: sameOrigin({"Idempotency-Key": randomUUID()}), data: {name: "Denied"}});
   expect(denied.status()).toBe(403);
   await friend.close();
   await page.goto("/hooks");

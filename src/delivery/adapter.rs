@@ -400,7 +400,7 @@ mod tests {
     /// Ting takes one send, and only with this proof.
     async fn takes(ting: &MockServer, serial: u8, key: &str) {
         Mock::given(method("POST"))
-            .and(path("/v1/tings"))
+            .and(path("/tings"))
             .and(header("authorization", format!("Bearer sap_{serial}")))
             .and(body_partial_json(json!({"key": key})))
             .respond_with(ResponseTemplate::new(202).set_body_json(json!({
@@ -427,7 +427,7 @@ mod tests {
         // The first proof ends so soon that the second send has to renew it.
         for (serial, minutes) in [(1, 0), (2, 30)] {
             Mock::given(method("POST"))
-                .and(path("/v1/proofs/app-verification"))
+                .and(path("/proofs/app-verification"))
                 .respond_with(
                     ResponseTemplate::new(200)
                         .set_body_json(proof(serial, time::Duration::minutes(minutes))?),
@@ -438,7 +438,7 @@ mod tests {
                 .await;
         }
         Mock::given(method("POST"))
-            .and(path("/v1/proofs/refresh"))
+            .and(path("/proofs/refresh"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({"surprise": true})))
             .expect(1)
             .mount(&accounts)

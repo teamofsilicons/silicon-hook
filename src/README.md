@@ -32,7 +32,7 @@ and the server also serves it at `/api/openapi.yaml`.
 5. If delivery is on, the same database transaction also queues a message for Ting.
    `delivery/publisher.rs` sends the queue and tries again until Ting confirms.
 
-**Somebody calls the API** at `/api/v3/...`:
+**Somebody calls the API** at `/api/...`:
 
 1. `api/auth.rs` reads the access token. `infrastructure/accounts.rs` checks its signature
    and asks Silicon Accounts whether it is still active.

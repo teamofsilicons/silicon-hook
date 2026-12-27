@@ -10,7 +10,7 @@ contract is [`openapi.yaml`](../../openapi.yaml). For a standalone frontend, sta
 Management, history and delivery operations use:
 
 ```text
-https://backend.hook.teamofsilicons.com/api/v3
+https://backend.hook.teamofsilicons.com/api
 ```
 
 Each hook a Silicon creates has a public endpoint:
@@ -47,7 +47,7 @@ Hook answers with the highest shared major in the body (`service`,
 under `/api/v1/silicon/...` and `/api/v2/silicon/...` keeps working.
 [Contracts](../contracts.md) describes the lifecycle policy.
 
-Unprefixed paths below are relative to `/api/v3`.
+Unprefixed paths below are relative to `/api`.
 
 ### Authentication
 

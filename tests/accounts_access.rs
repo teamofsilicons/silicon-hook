@@ -50,7 +50,7 @@ async fn create_hook(
 ) -> Result<(StatusCode, Value)> {
     api.call(
         Method::POST,
-        &format!("/api/v3/silicons/{silicon}/hooks"),
+        &format!("/api/silicons/{silicon}/hooks"),
         Some(token),
         Some(&json!({"name": name})),
     )
@@ -60,7 +60,7 @@ async fn create_hook(
 async fn list_hooks(api: &TestApi, silicon: &str, token: &str) -> Result<(StatusCode, Value)> {
     api.call(
         Method::GET,
-        &format!("/api/v3/silicons/{silicon}/hooks"),
+        &format!("/api/silicons/{silicon}/hooks"),
         Some(token),
         None,
     )
@@ -75,7 +75,7 @@ async fn grant(
 ) -> Result<(StatusCode, Value)> {
     api.call(
         Method::PUT,
-        &format!("/api/v3/silicons/si:cos/access/{grantee}"),
+        &format!("/api/silicons/si:cos/access/{grantee}"),
         Some(token),
         Some(&json!({"level": level})),
     )
@@ -93,7 +93,7 @@ async fn a_carbon_cannot_own_a_namespace_by_using_its_uuid() -> Result<()> {
             let (status, body) = api
                 .call(
                     Method::GET,
-                    &format!("/api/v3/silicons/{selector}/{suffix}"),
+                    &format!("/api/silicons/{selector}/{suffix}"),
                     Some(&p.bob),
                     None,
                 )
@@ -173,7 +173,7 @@ async fn the_silicon_and_its_custodian_have_full_control_and_nobody_else_has_any
         (StatusCode::UNPROCESSABLE_ENTITY, json!("invalid_account"))
     );
     let (status, body) = api
-        .call(Method::GET, "/api/v3/silicons/si:cos/hooks", None, None)
+        .call(Method::GET, "/api/silicons/si:cos/hooks", None, None)
         .await?;
     assert_eq!(
         (status, body["error"]["code"].clone()),
@@ -183,7 +183,7 @@ async fn the_silicon_and_its_custodian_have_full_control_and_nobody_else_has_any
     // The custodian sees both Silicons it looks after once Hook has met them.
     list_hooks(&api, "si:dev", &p.dev).await?;
     let (status, silicons) = api
-        .call(Method::GET, "/api/v3/silicons", Some(&p.alice), None)
+        .call(Method::GET, "/api/silicons", Some(&p.alice), None)
         .await?;
     assert_eq!(status, StatusCode::OK);
     let mut seen = silicons["items"]
@@ -201,7 +201,7 @@ async fn the_silicon_and_its_custodian_have_full_control_and_nobody_else_has_any
         ]
     );
     let (_, own_list) = api
-        .call(Method::GET, "/api/v3/silicons", Some(&p.cos), None)
+        .call(Method::GET, "/api/silicons", Some(&p.cos), None)
         .await?;
     assert_eq!(own_list["items"][0]["access"], "self");
     Ok(())
@@ -216,7 +216,7 @@ async fn grants_give_view_or_manage_and_a_grantee_can_leave() -> Result<()> {
     let p = people(&api);
     let (_, hook) = create_hook(&api, "si:cos", &p.cos, "GitHub").await?;
     let hook_path = format!(
-        "/api/v3/silicons/si:cos/hooks/{}",
+        "/api/silicons/si:cos/hooks/{}",
         hook["id"].as_str().unwrap_or_default()
     );
 
@@ -230,7 +230,7 @@ async fn grants_give_view_or_manage_and_a_grantee_can_leave() -> Result<()> {
     assert_eq!(
         api.call(
             Method::GET,
-            "/api/v3/silicons/si:cos/events",
+            "/api/silicons/si:cos/events",
             Some(&p.bob),
             None
         )
@@ -256,7 +256,7 @@ async fn grants_give_view_or_manage_and_a_grantee_can_leave() -> Result<()> {
     let (status, _) = api
         .call(
             Method::POST,
-            "/api/v3/silicons/si:cos/hooks/accounts",
+            "/api/silicons/si:cos/hooks/accounts",
             Some(&p.bob),
             None,
         )
@@ -295,7 +295,7 @@ async fn grants_give_view_or_manage_and_a_grantee_can_leave() -> Result<()> {
     let (status, access) = api
         .call(
             Method::GET,
-            "/api/v3/silicons/si:cos/access",
+            "/api/silicons/si:cos/access",
             Some(&p.alice),
             None,
         )
@@ -309,7 +309,7 @@ async fn grants_give_view_or_manage_and_a_grantee_can_leave() -> Result<()> {
     let (status, _) = api
         .call(
             Method::DELETE,
-            "/api/v3/silicons/si:cos/access/me",
+            "/api/silicons/si:cos/access/me",
             Some(&p.bob),
             None,
         )
@@ -322,7 +322,7 @@ async fn grants_give_view_or_manage_and_a_grantee_can_leave() -> Result<()> {
     let (status, body) = api
         .call(
             Method::DELETE,
-            "/api/v3/silicons/si:cos/access/c:bob",
+            "/api/silicons/si:cos/access/c:bob",
             Some(&p.alice),
             None,
         )
@@ -405,7 +405,7 @@ async fn a_silicon_outside_the_circle_receives_access_only_after_allowing_the_sh
     assert_eq!(list_hooks(&api, "si:cos", &p.dev).await?.0, StatusCode::OK);
 
     // Only Ext and its custodian manage Ext's allow-list.
-    let allow = "/api/v3/silicons/si:ext/allow-list/c:alice";
+    let allow = "/api/silicons/si:ext/allow-list/c:alice";
     assert_eq!(
         api.call(Method::PUT, allow, Some(&p.alice), None).await?.0,
         StatusCode::FORBIDDEN
@@ -416,7 +416,7 @@ async fn a_silicon_outside_the_circle_receives_access_only_after_allowing_the_sh
     let (status, listed) = api
         .call(
             Method::GET,
-            "/api/v3/silicons/si:ext/allow-list",
+            "/api/silicons/si:ext/allow-list",
             Some(&p.ext),
             None,
         )
@@ -465,37 +465,37 @@ async fn reads_and_writes_require_a_live_hook_access_token() -> Result<()> {
     for (method, path, body) in [
         (
             Method::POST,
-            "/api/v3/silicons/si:cos/hooks".to_owned(),
+            "/api/silicons/si:cos/hooks".to_owned(),
             Some(json!({"name": "Late"})),
         ),
         (
             Method::POST,
-            format!("/api/v3/silicons/si:cos/hooks/{hook_id}/secret/rotate"),
+            format!("/api/silicons/si:cos/hooks/{hook_id}/secret/rotate"),
             None,
         ),
         (
             Method::POST,
-            format!("/api/v3/silicons/si:cos/hooks/{hook_id}/endpoint/rotate"),
+            format!("/api/silicons/si:cos/hooks/{hook_id}/endpoint/rotate"),
             None,
         ),
         (
             Method::DELETE,
-            format!("/api/v3/silicons/si:cos/hooks/{hook_id}"),
+            format!("/api/silicons/si:cos/hooks/{hook_id}"),
             None,
         ),
         (
             Method::PUT,
-            "/api/v3/silicons/si:cos/access/c:bob".to_owned(),
+            "/api/silicons/si:cos/access/c:bob".to_owned(),
             Some(json!({"level": "view"})),
         ),
         (
             Method::PUT,
-            "/api/v3/silicons/si:cos/allow-list/c:bob".to_owned(),
+            "/api/silicons/si:cos/allow-list/c:bob".to_owned(),
             None,
         ),
         (
             Method::POST,
-            "/api/v3/silicons/si:cos/hooks/accounts".to_owned(),
+            "/api/silicons/si:cos/hooks/accounts".to_owned(),
             None,
         ),
     ] {
@@ -526,7 +526,7 @@ async fn every_route_family_refuses_outsiders_and_lets_viewers_only_read() -> Re
     let (_, hook) = api
         .call(
             Method::POST,
-            "/api/v3/silicons/si:cos/hooks",
+            "/api/silicons/si:cos/hooks",
             Some(&p.cos),
             Some(&open),
         )
@@ -547,7 +547,7 @@ async fn every_route_family_refuses_outsiders_and_lets_viewers_only_read() -> Re
         StatusCode::OK
     );
 
-    let base = "/api/v3/silicons/si:cos";
+    let base = "/api/silicons/si:cos";
     let reads = [
         format!("{base}/hooks"),
         format!("{base}/hooks/{hook_id}"),
@@ -657,7 +657,7 @@ async fn uuid128_accounts_work_and_retired_tokens_cannot_recreate_accounts() -> 
         .accounts
         .token("OldUuid1", "carbon", "c:retired-account");
     let (status, body) = api
-        .call(Method::GET, "/api/v3/auth/status", Some(&old), None)
+        .call(Method::GET, "/api/auth/status", Some(&old), None)
         .await?;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
     let count: i64 =
@@ -688,7 +688,7 @@ async fn introspection_must_confirm_both_access_token_type_and_hook_client() -> 
             "mid":"hook:SCos1","fid":"f-SCos1"}));
         api.accounts.set_introspection(reply);
         let (status, _) = api
-            .call(Method::GET, "/api/v3/auth/status", Some(&token), None)
+            .call(Method::GET, "/api/auth/status", Some(&token), None)
             .await?;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
     }

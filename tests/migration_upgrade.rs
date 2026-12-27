@@ -188,7 +188,7 @@ async fn an_iam_era_database_upgrades_keeps_its_urls_and_links_to_accounts() -> 
     let (_, before) = api
         .call(
             Method::GET,
-            "/api/v3/silicons/si:cos/hooks",
+            "/api/silicons/si:cos/hooks",
             Some(&cos),
             None,
         )
@@ -201,7 +201,7 @@ async fn an_iam_era_database_upgrades_keeps_its_urls_and_links_to_accounts() -> 
 
     // A cached Carbon must never receive a Silicon namespace, even in a dry run.
     let alice = api.accounts.token("CAlice1", "carbon", "c:alice");
-    api.call(Method::GET, "/api/v3/auth/status", Some(&alice), None)
+    api.call(Method::GET, "/api/auth/status", Some(&alice), None)
         .await?;
     let (ok, _, stderr) = link(&api, "iam_public_id,accounts_uuid\nsi:cos,CAlice1\n", true).await?;
     assert!(!ok, "kind mismatch was accepted");
@@ -272,7 +272,7 @@ async fn an_iam_era_database_upgrades_keeps_its_urls_and_links_to_accounts() -> 
 
     // The Silicon now manages its IAM-era hook and reads its history; every URL works.
     let (status, hooks) = api
-        .call(Method::GET, "/api/v3/silicons/8HV/hooks", Some(&cos), None)
+        .call(Method::GET, "/api/silicons/8HV/hooks", Some(&cos), None)
         .await?;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
@@ -283,7 +283,7 @@ async fn an_iam_era_database_upgrades_keeps_its_urls_and_links_to_accounts() -> 
     let (_, events) = api
         .call(
             Method::GET,
-            "/api/v3/silicons/si:cos/events",
+            "/api/silicons/si:cos/events",
             Some(&cos),
             None,
         )
@@ -300,7 +300,7 @@ async fn an_iam_era_database_upgrades_keeps_its_urls_and_links_to_accounts() -> 
     let (status, _) = api
         .call(
             Method::PATCH,
-            &format!("/api/v3/silicons/si:cos/hooks/{LEGACY_HOOK}"),
+            &format!("/api/silicons/si:cos/hooks/{LEGACY_HOOK}"),
             Some(&alice),
             Some(&json!({"name": "GitHub (renamed)"})),
         )
@@ -324,7 +324,7 @@ async fn an_iam_era_database_upgrades_keeps_its_urls_and_links_to_accounts() -> 
     let (_, after) = api
         .call(
             Method::GET,
-            "/api/v3/silicons/si:cos/hooks",
+            "/api/silicons/si:cos/hooks",
             Some(&cos),
             None,
         )

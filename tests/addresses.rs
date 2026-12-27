@@ -53,7 +53,7 @@ impl UrlSigned {
         let (status, created) = api
             .call(
                 Method::POST,
-                "/api/v3/silicons/si:cos/hooks",
+                "/api/silicons/si:cos/hooks",
                 Some(&token),
                 Some(&hook),
             )
@@ -84,7 +84,7 @@ impl UrlSigned {
             .api
             .call(
                 Method::GET,
-                "/api/v3/silicons/si:cos/events?limit=100",
+                "/api/silicons/si:cos/events?limit=100",
                 Some(&self.token),
                 None,
             )
@@ -156,7 +156,7 @@ async fn the_issuer_is_read_from_the_accounts_backend() -> Result<()> {
         return Ok(());
     };
     api.accounts.set_down(true);
-    let info = "/api/v3/auth/accounts";
+    let info = "/api/auth/accounts";
     let (status, body) = api.call(Method::GET, info, None, None).await?;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
     assert_eq!(body["error"]["code"], "accounts_unavailable");
@@ -168,7 +168,7 @@ async fn the_issuer_is_read_from_the_accounts_backend() -> Result<()> {
 
     // `iss` is that name; a token that names the backend is another issuer's.
     api.accounts.add_silicon("SCos1", "si:cos", None);
-    let status_path = "/api/v3/auth/status";
+    let status_path = "/api/auth/status";
     let token = api.accounts.token("SCos1", "silicon", "si:cos");
     let (status, _) = api
         .call(Method::GET, status_path, Some(&token), None)

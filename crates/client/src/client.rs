@@ -314,7 +314,7 @@ impl Client {
         body: Option<&B>,
         mutation: Option<&Mutation>,
     ) -> Result<reqwest::RequestBuilder> {
-        let mut segments = vec!["api", API_VERSION];
+        let mut segments = vec!["api"];
         segments.extend_from_slice(path);
         let mut request = self
             .http

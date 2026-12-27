@@ -140,7 +140,7 @@ class Harness:
 
     # --- Hook API ---------------------------------------------------------------------------------------------
     def call(self, method, path, who=None, body=None, idempotent=False, headers=None, token=None, raw=None):
-        url = path if path.startswith("http") else f"{self.api}{path if path.startswith('/') else '/api/v3/' + path}"
+        url = path if path.startswith("http") else f"{self.api}{path if path.startswith('/') else '/api/' + path}"
         request_headers = dict(headers or {})
         if idempotent:
             request_headers["Idempotency-Key"] = f"e2e-{uuid.uuid4()}"
@@ -188,7 +188,7 @@ class Harness:
         return status, parsed
 
     def deliveries(self, limit=50):
-        status, body = self.accounts("GET", f"/v1/apps/{self.app_id}/webhook/deliveries?limit={limit}", basic=True)
+        status, body = self.accounts("GET", f"/apps/{self.app_id}/webhook/deliveries?limit={limit}", basic=True)
         return body.get("items", []) if status == 200 else []
 
     def wait_delivery(self, event_type, account_uuid, since_ids=(), timeout=45):
@@ -201,7 +201,7 @@ class Harness:
                         and item["id"] not in since_ids:
                     seen = item
                     if item.get("status") == "delivered":
-                        status, detail = self.accounts("GET", f"/v1/apps/{self.app_id}/webhook/deliveries/{item['id']}", basic=True)
+                        status, detail = self.accounts("GET", f"/apps/{self.app_id}/webhook/deliveries/{item['id']}", basic=True)
                         return detail if status == 200 else item
             time.sleep(0.5)
         raise Stop(f"the stack did not deliver {event_type} for {account_uuid} within {timeout} s (last: {short(seen)})")

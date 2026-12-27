@@ -47,8 +47,8 @@ def id_change(h):
     s1 = h.s1
     old_id, new_id = s1.id, f"si:hook-e2e-s1r-{h.suffix}"
     before = h.delivery_ids()
-    status, body = h.accounts("POST", f"/v1/me/silicons/{s1.uuid}/id", h.c1, body={"id": new_id})
-    h.check("the custodian changes S1's id (POST /v1/me/silicons/{uuid}/id, first-party token)",
+    status, body = h.accounts("POST", f"/me/silicons/{s1.uuid}/id", h.c1, body={"id": new_id})
+    h.check("the custodian changes S1's id (POST /me/silicons/{uuid}/id, first-party token)",
             status == 200, {"status": status, "id": (body or {}).get("id")}, critical=True)
     h.id_change_delivery = h.wait_delivery("account.id_changed", s1.uuid, before)
     s1.old_id, s1.id = old_id, new_id
@@ -82,7 +82,7 @@ def id_change(h):
 def replays(h):
     delivery = h.id_change_delivery
     event_id = delivery["event_id"]
-    status, body = h.accounts("POST", f"/v1/apps/{h.app_id}/webhook/replay", basic=True,
+    status, body = h.accounts("POST", f"/apps/{h.app_id}/webhook/replay", basic=True,
                               body={"delivery_ids": [delivery["id"]]}, idempotent=True)
     h.check("the stack replays the id-change delivery (same event_id, fresh signature)",
             status == 200 and delivery["id"] in body.get("replayed", []), body)
@@ -116,7 +116,7 @@ def forgeries(h):
 def profile_update(h):
     s1 = h.s1
     before = h.delivery_ids()
-    status, body = h.accounts("PATCH", f"/v1/me/silicons/{s1.uuid}", h.c1, body={"display_name": f"Renamed {h.suffix}"})
+    status, body = h.accounts("PATCH", f"/me/silicons/{s1.uuid}", h.c1, body={"display_name": f"Renamed {h.suffix}"})
     h.check("the custodian renames S1's display name", status == 200, {"status": status})
     delivery = h.wait_delivery("account.updated", s1.uuid, before)
     stored = h.sql(f"SELECT display_name FROM hook_private.accounts WHERE uuid = '{s1.uuid}'")
@@ -127,7 +127,7 @@ def profile_update(h):
 def stk_rotation(h):
     s3 = h.s3
     before = h.delivery_ids()
-    status, body = h.accounts("POST", f"/v1/me/silicons/{s3.uuid}/stk", h.c1, body={}, idempotent=True)
+    status, body = h.accounts("POST", f"/me/silicons/{s3.uuid}/stk", h.c1, body={}, idempotent=True)
     h.check("the custodian rotates S3's STK", status in (200, 201), {"status": status})
     if isinstance(body, dict) and body.get("stk"):
         s3.stk = body["stk"]
@@ -142,16 +142,16 @@ def stk_rotation(h):
 def public_client_token(h, silicon, stk):
     """A Silicon signing straight back in (STK -> short-lived token -> Hook's public-client exchange), fast."""
     import urllib.parse
-    status, session = h.accounts("POST", "/v1/silicons/login",
+    status, session = h.accounts("POST", "/silicons/login",
                                  body={"id": silicon.id, "stk": stk, "client_label": "hook e2e"})
     if status != 200:
         raise Stop(f"silicon login answered {status}: {session}")
-    status, slt = h.accounts("POST", "/v1/me/short-lived-tokens", body={"app_id": h.app_id},
+    status, slt = h.accounts("POST", "/me/short-lived-tokens", body={"app_id": h.app_id},
                              token=session["access_token"])
     form = urllib.parse.urlencode({"grant_type": "urn:silicon:params:oauth:grant-type:slt", "slt": slt["slt"],
                                    "client_id": h.app_id}).encode()
     import urllib.request
-    request = urllib.request.Request(f"{h.accounts_api}/v1/oauth/token", data=form, method="POST",
+    request = urllib.request.Request(f"{h.accounts_api}/oauth/token", data=form, method="POST",
                                      headers={"Content-Type": "application/x-www-form-urlencoded"})
     with urllib.request.urlopen(request, timeout=10) as response:
         return json.loads(response.read())["access_token"]
@@ -169,7 +169,7 @@ def same_second_sign_in(h):
     while time.time() % 1 > 0.05:  # start at the top of a second, so the new token shares it
         time.sleep(0.01)
     before = h.delivery_ids()
-    status, rotated = h.accounts("POST", f"/v1/me/silicons/{s2.uuid}/stk", h.c2, body={}, idempotent=True)
+    status, rotated = h.accounts("POST", f"/me/silicons/{s2.uuid}/stk", h.c2, body={}, idempotent=True)
     new_token = public_client_token(h, s2, rotated["stk"])
     s2.stk = rotated["stk"]
     delivery = h.wait_delivery("membership.signed_out", s2.uuid, before)
@@ -189,7 +189,7 @@ def renamed_grantee(h):
     s2 = h.s2
     new_id = f"si:hook-e2e-s2r-{h.suffix}"
     before = h.delivery_ids()
-    status, _ = h.accounts("POST", f"/v1/me/silicons/{s2.uuid}/id", h.c2, body={"id": new_id})
+    status, _ = h.accounts("POST", f"/me/silicons/{s2.uuid}/id", h.c2, body={"id": new_id})
     h.wait_delivery("account.id_changed", s2.uuid, before)
     s2.id = new_id
     code, listed, err = h.hook(h.c1.home, "--silicon", h.s1.id, "access", "list")
@@ -201,10 +201,10 @@ def renamed_grantee(h):
 def custodian_change(h):
     s3 = h.s3
     before = h.delivery_ids()
-    status, body = h.accounts("POST", f"/v1/me/silicons/{s3.uuid}/transfer", h.c1, body={"to": h.c2.id})
+    status, body = h.accounts("POST", f"/me/silicons/{s3.uuid}/transfer", h.c1, body={"to": h.c2.id})
     request_id = (body or {}).get("request", {}).get("id")
     h.check("C1 offers S3 to C2", status == 201 and request_id, {"status": status})
-    status, _ = h.accounts("POST", f"/v1/me/custodian-requests/{request_id}/accept", h.c2)
+    status, _ = h.accounts("POST", f"/me/custodian-requests/{request_id}/accept", h.c2)
     h.check("C2 accepts and becomes S3's custodian", status == 204, {"status": status})
     delivery = h.wait_delivery("silicon.custodian_changed", s3.uuid, before)
     to = delivery.get("payload", {}).get("data", {}).get("to") or {}
@@ -224,7 +224,7 @@ def custodian_change(h):
 def deletion(h):
     s3 = h.s3
     before = h.delivery_ids()
-    status, _ = h.accounts("DELETE", f"/v1/me/silicons/{s3.uuid}", h.c2, body={"confirm": s3.id})
+    status, _ = h.accounts("DELETE", f"/me/silicons/{s3.uuid}", h.c2, body={"confirm": s3.id})
     h.check("S3's new custodian deletes S3's account", status == 204, {"status": status})
     h.wait_delivery("account.deleted", s3.uuid, before)
     status, body = h.provider_post(h.s3_hook["endpoint_url"], {"after": "account deleted"})

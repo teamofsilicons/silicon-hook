@@ -438,7 +438,7 @@ impl AccountsGateway {
         Err(last.map_or(WebhookRejection::NotConfigured, WebhookRejection::Signature))
     }
 
-    /// Reads Hook's app webhook settings (`GET /v1/apps/{app_id}/webhook`):
+    /// Reads Hook's app webhook settings (`GET /apps/{app_id}/webhook`):
     /// endpoint, signing secret present, chosen updates and status.
     ///
     /// # Errors

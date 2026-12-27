@@ -198,9 +198,9 @@ def observers(h):
     h.check("revoking the grant ends the grantee's copies at once", code == 0 and status == 403 and c2.uuid not in sent
             and c1.uuid in sent, {"subscription_status": status, "sent_to": sent})
     before = h.delivery_ids()
-    status, offer = h.accounts("POST", f"/v1/me/silicons/{s1.uuid}/transfer", c1, body={"to": c2.id})
+    status, offer = h.accounts("POST", f"/me/silicons/{s1.uuid}/transfer", c1, body={"to": c2.id})
     request_id = (offer or {}).get("request", {}).get("id")
-    accepted, _ = h.accounts("POST", f"/v1/me/custodian-requests/{request_id}/accept", c2)
+    accepted, _ = h.accounts("POST", f"/me/custodian-requests/{request_id}/accept", c2)
     h.wait_delivery("silicon.custodian_changed", s1.uuid, before)
     sent = sends_for(h, post_event(h, "custodian-changed"), s1.uuid)
     h.check("after S1 moves to C2, the former custodian gets no more copies (C2 has not subscribed)",

@@ -65,7 +65,7 @@ class Draft(unittest.TestCase):
         status, body = draft_mapping.lookup("http://accounts.example/", "hook", "sa_app_secret", "SI:Scout",
                                             opener=opener, sleep=slept.append)
         self.assertEqual((status, body["uuid"]), (200, "K1E"))
-        self.assertEqual(calls, ["http://accounts.example/v1/accounts/by-id/si:scout"] * 2)
+        self.assertEqual(calls, ["http://accounts.example/accounts/by-id/si:scout"] * 2)
         self.assertEqual(slept, [2.0])
 
         def refused(request, timeout):

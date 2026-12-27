@@ -173,7 +173,7 @@ impl Fixture {
         for request in self.requests() {
             assert_eq!(request.method, "GET", "hydration must not change anything");
             assert!(
-                request.path == "/api/version" || request.path.starts_with("/api/v3/silicons/"),
+                request.path == "/api/version" || request.path.starts_with("/api/silicons/"),
                 "unexpected operation: {}",
                 request.path
             );
@@ -204,7 +204,7 @@ async fn handle(State(state): State<Arc<FixtureState>>, request: Request<Body>) 
         )
             .into_response();
     }
-    if method == "GET" && path.starts_with(&format!("/api/v3/silicons/{SILICON_UUID}/events/")) {
+    if method == "GET" && path.starts_with(&format!("/api/silicons/{SILICON_UUID}/events/")) {
         let event_id = path.rsplit('/').next().unwrap();
         if let Some((status, body)) = state.responses.lock().unwrap().get(event_id).cloned() {
             return (status, Json(body)).into_response();
@@ -372,7 +372,7 @@ async fn hydration_fetches_the_original_request_through_v3_by_uuid_without_ack()
         .expect("original event fetch");
     assert_eq!(
         fetched.path,
-        format!("/api/v3/silicons/{SILICON_UUID}/events/{EVENT_ID}")
+        format!("/api/silicons/{SILICON_UUID}/events/{EVENT_ID}")
     );
     assert_eq!(fetched.query, None);
     assert_eq!(fetched.headers["silicon-hook-api-version"], "v3");

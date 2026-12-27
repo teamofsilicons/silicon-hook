@@ -55,9 +55,9 @@ impl StubTing {
             }
         };
         let app = Router::new()
-            .route("/v1/tings", post(take))
-            .route("/v1/subscriptions", post(subscribe))
-            .route("/v1/sent/query", post(query))
+            .route("/tings", post(take))
+            .route("/subscriptions", post(subscribe))
+            .route("/sent/query", post(query))
             .with_state(calls.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let url = format!("http://{}/", listener.local_addr()?);
@@ -165,7 +165,7 @@ async fn open_hook(api: &TestApi, cos: &str) -> Result<String> {
     let (status, hook) = api
         .call(
             Method::POST,
-            "/api/v3/silicons/si:cos/hooks",
+            "/api/silicons/si:cos/hooks",
             Some(cos),
             Some(&body),
         )
@@ -195,11 +195,11 @@ async fn accepted_events_reach_the_silicon_and_its_observers_with_accounts_proof
     };
     let (cos, alice, bob) = setup(&api);
     let (_, status) = api
-        .call(Method::GET, "/api/v3/delivery", Some(&cos), None)
+        .call(Method::GET, "/api/delivery", Some(&cos), None)
         .await?;
     assert_eq!(status, json!({"enabled": true, "transport": "ting"}));
 
-    let subscription = "/api/v3/silicons/si:cos/delivery/subscription";
+    let subscription = "/api/silicons/si:cos/delivery/subscription";
     let (status, observed) = api
         .call(Method::POST, subscription, Some(&alice), None)
         .await?;
@@ -290,7 +290,7 @@ async fn accepted_events_reach_the_silicon_and_its_observers_with_accounts_proof
     let event_id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM hook.events")
         .fetch_one(api.owner.pool())
         .await?;
-    let path = format!("/api/v3/silicons/si:cos/events/{event_id}/publication");
+    let path = format!("/api/silicons/si:cos/events/{event_id}/publication");
     let (status, publication) = api.call(Method::GET, &path, Some(&cos), None).await?;
     assert_eq!(status, StatusCode::OK, "{publication}");
     assert_eq!(
@@ -572,7 +572,7 @@ async fn without_ting_nothing_is_queued_and_the_api_says_delivery_is_off() -> Re
     };
     let (cos, alice, _) = setup(&api);
     let (_, status) = api
-        .call(Method::GET, "/api/v3/delivery", Some(&cos), None)
+        .call(Method::GET, "/api/delivery", Some(&cos), None)
         .await?;
     assert_eq!(status["enabled"], false);
     assert!(
@@ -583,8 +583,8 @@ async fn without_ting_nothing_is_queued_and_the_api_says_delivery_is_off() -> Re
     let (_, ready) = api.call(Method::GET, "/readyz", None, None).await?;
     assert_eq!(ready["delivery"]["ting"], "disabled");
     for (path, token) in [
-        ("/api/v3/delivery/recipient", &cos),
-        ("/api/v3/silicons/si:cos/delivery/subscription", &alice),
+        ("/api/delivery/recipient", &cos),
+        ("/api/silicons/si:cos/delivery/subscription", &alice),
     ] {
         let (status, refused) = api.call(Method::POST, path, Some(token), None).await?;
         assert_eq!(
@@ -603,7 +603,7 @@ async fn without_ting_nothing_is_queued_and_the_api_says_delivery_is_off() -> Re
     let (status, publication) = api
         .call(
             Method::GET,
-            &format!("/api/v3/silicons/si:cos/events/{event_id}/publication"),
+            &format!("/api/silicons/si:cos/events/{event_id}/publication"),
             Some(&cos),
             None,
         )
@@ -615,7 +615,7 @@ async fn without_ting_nothing_is_queued_and_the_api_says_delivery_is_off() -> Re
     let (status, events) = api
         .call(
             Method::GET,
-            "/api/v3/silicons/si:cos/events",
+            "/api/silicons/si:cos/events",
             Some(&cos),
             None,
         )

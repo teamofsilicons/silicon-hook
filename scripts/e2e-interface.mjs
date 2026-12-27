@@ -31,7 +31,7 @@ try {
   async function browserRequest(path, { method = "GET", bearer = token, body, key, handshake } = {}) {
     const headers = {};
     if (bearer) headers.Authorization = `Bearer ${bearer}`;
-    if (path.startsWith("/api/v3/")) headers["Silicon-Hook-API-Version"] = "v3";
+    if (path.startsWith("/api/")) headers["Silicon-Hook-API-Version"] = "v3";
     if (handshake) headers["Silicon-Hook-Supported-API-Versions"] = "v3";
     if (body !== undefined) headers["Content-Type"] = "application/json";
     if (key) headers["Idempotency-Key"] = key;
@@ -55,25 +55,25 @@ try {
   const handshake = await browserRequest("/api/version", { ...publicGet, handshake: true });
   assert.equal(handshake.version, "v3");
   assert.equal(handshake.data.selected_api_version, "v3");
-  const metadata = await request("/api/v3/auth/accounts", 200, publicGet);
+  const metadata = await request("/api/auth/accounts", 200, publicGet);
   const specUrl = new URL(metadata.openapi_url, api);
   assert.equal(specUrl.origin, api);
   assert.match(await request(specUrl.pathname, 200, publicGet), /operationId: createHook/);
-  for (const path of ["/api/v3/version", "/api/contracts", "/healthz", "/readyz"]) {
+  for (const path of ["/api/version", "/api/contracts", "/healthz", "/readyz"]) {
     await request(path, 200, publicGet);
   }
   passed.push("public discovery, negotiation, embedded OpenAPI and diagnostics");
-  for (const bearer of [null, ...refused]) await request("/api/v3/auth/status", 401, { bearer });
-  const identity = await request("/api/v3/auth/status", 200);
+  for (const bearer of [null, ...refused]) await request("/api/auth/status", 401, { bearer });
+  const identity = await request("/api/auth/status", 200);
   assert.equal(identity.authenticated, true);
-  const scope = "/api/v3/silicons/" + encodeURIComponent(silicon);
-  const list = await request("/api/v3/silicons", 200);
+  const scope = "/api/silicons/" + encodeURIComponent(silicon);
+  const list = await request("/api/silicons", 200);
   const entry = list.items.find(item => item.silicon.uuid === silicon);
   assert.ok(["self", "custodian", "manage"].includes(entry?.access));
   const access = await request(scope + "/access", 200);
   assert.equal(access.you.access, entry.access);
   if (["self", "custodian"].includes(entry.access)) await request(scope + "/allow-list", 200);
-  const delivery = await request("/api/v3/delivery", 200);
+  const delivery = await request("/api/delivery", 200);
   passed.push("bearer refusals, identity, Silicon selection, access and delivery discovery");
 
   const collection = scope + "/hooks";

@@ -163,7 +163,7 @@ New Ting notifications use `hook.webhookReceived`. The Rust receiver accepts thi
 ### 1.1.0
 
 - Hook records no telemetry. The service, worker, CLI and client no longer
-  collect, store or send diagnostic events, and `POST /api/v3/telemetry` is gone.
+  collect, store or send diagnostic events, and `POST /api/telemetry` is gone.
 - `hook config set telemetry on|off` is still accepted and changes nothing.
   The client's `with_telemetry` and `emit_telemetry` are deprecated and do
   nothing; every request says `X-Hook-Telemetry: off` to older servers.

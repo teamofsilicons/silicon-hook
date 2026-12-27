@@ -445,7 +445,7 @@ def row_rules(token):
         "'name', 'of another environment'))).* FROM hook.hooks AS original LIMIT 1;")
     count = f"SELECT count(*) FROM hook.hooks WHERE environment_id = '{other}'"
     seen = {login: answer(count, login) for login in ("postgres", "api", "worker", "migrator")}
-    status, listed = call(COPY_1, "GET", f"/api/v3/silicons/{SILICON}/hooks", token=token)
+    status, listed = call(COPY_1, "GET", f"/api/silicons/{SILICON}/hooks", token=token)
     sql(f"SET session_replication_role = replica; DELETE FROM hook.hooks WHERE environment_id = '{other}'")
     check(seen == {"postgres": "1", "api": "0", "worker": "0", "migrator": "0"}, f"rows seen: {seen}")
     check(status == 200 and "of another environment" not in json.dumps(listed), "the API shows the foreign row")
@@ -500,7 +500,7 @@ def strict_logins(pod, neighbour_settings):
 
 
 def open_hook(port, token, name):
-    status, hook = call(port, "POST", f"/api/v3/silicons/{SILICON}/hooks",
+    status, hook = call(port, "POST", f"/api/silicons/{SILICON}/hooks",
                         {"name": name, "signature": {"required": False}}, token)
     check(status == 201, f"creating a hook answered {status}: {hook}")
     return hook
@@ -511,17 +511,17 @@ def shared_state(token):
     for number in range(20):
         first, second = (COPY_1, COPY_2) if number % 2 else (COPY_2, COPY_1)
         hook = open_hook(first, token, f"Hook {number}")
-        status, listed = call(second, "GET", f"/api/v3/silicons/{SILICON}/hooks/{hook['id']}", token=token)
+        status, listed = call(second, "GET", f"/api/silicons/{SILICON}/hooks/{hook['id']}", token=token)
         check(status == 200 and listed["name"] == f"Hook {number}", f"the other copy answered {status}: {listed}")
-        status, _ = call(second, "DELETE", f"/api/v3/silicons/{SILICON}/hooks/{hook['id']}", token=token)
+        status, _ = call(second, "DELETE", f"/api/silicons/{SILICON}/hooks/{hook['id']}", token=token)
         check(status in (200, 204), f"deleting on the other copy answered {status}")
-        status, listed = call(first, "GET", f"/api/v3/silicons/{SILICON}/hooks", token=token)
+        status, listed = call(first, "GET", f"/api/silicons/{SILICON}/hooks", token=token)
         check(hook["id"] not in json.dumps(listed), "the first copy still lists a hook the other one deleted")
     for port in (COPY_1, COPY_2):
-        status, who = call(port, "GET", "/api/v3/auth/status", token=token)
+        status, who = call(port, "GET", "/api/auth/status", token=token)
         check(status == 200 and who["uuid"] == SILICON, f"the sign-in answered {status}: {who}")
     leaving = control("POST", "/accounts/token", {"uuid": CUSTODIAN})["access_token"]
-    path = f"/api/v3/silicons/{SILICON}/hooks"
+    path = f"/api/silicons/{SILICON}/hooks"
     check([call(port, "GET", path, token=leaving)[0] for port in (COPY_1, COPY_2)] == [200, 200], "the custodian is refused")
     control("POST", "/accounts/end-token", {"token": leaving})
     check([call(port, "GET", path, token=leaving)[0] for port in (COPY_1, COPY_2)] == [401, 401],
@@ -531,7 +531,7 @@ def shared_state(token):
 
 @point("webhook senders: both copies count wrong signatures together, and never the load balancer's own")
 def senders(token):
-    status, hook = call(COPY_1, "POST", f"/api/v3/silicons/{SILICON}/hooks", {"name": "Signed"}, token)
+    status, hook = call(COPY_1, "POST", f"/api/silicons/{SILICON}/hooks", {"name": "Signed"}, token)
     check(status == 201, f"creating a hook answered {status}: {hook}")
     ingress = f"/silicon/{SILICON}/{hook['endpoint_key']}"
 
@@ -545,7 +545,7 @@ def senders(token):
     check(unsigned(0, "203.0.113.78") == 200, "another sender is blocked too")
     seen = answer("SELECT string_agg(host(remote_ip), ',' ORDER BY remote_ip) FROM hook_private.ip_blocks")
     check(seen == "203.0.113.77,203.0.113.78", f"counted addresses: {seen}")
-    status, _ = call(COPY_1, "DELETE", f"/api/v3/silicons/{SILICON}/hooks/{hook['id']}", token=token)
+    status, _ = call(COPY_1, "DELETE", f"/api/silicons/{SILICON}/hooks/{hook['id']}", token=token)
     check(status in (200, 204), f"deleting the hook answered {status}")
     return f"TRUSTED_PROXY_NETWORKS={proxies[0]}: 50 wrong webhooks without a sender counted for nobody; the 21st of one " \
            "sender was refused by both copies"
@@ -686,7 +686,7 @@ def stop_while_busy(token, ingress, accepted):
                 if webhook:
                     status, body = clients[port].call("POST", ingress, {"visitor": number, "turn": turn})
                 else:
-                    status, body = clients[port].call("GET", f"/api/v3/silicons/{SILICON}/hooks", token=token)
+                    status, body = clients[port].call("GET", f"/api/silicons/{SILICON}/hooks", token=token)
             except Exception as error:
                 failed.append(f"copy {port}: {type(error).__name__} {error}")
                 continue
@@ -731,7 +731,7 @@ def finish_slow(token):
         docker("kill", "-s", "TERM", f"{RUN}-copy-2")
         begun = time.monotonic()
         time.sleep(3.5)
-        status, body = call(COPY_2, "GET", f"/api/v3/silicons/{SILICON}/hooks", token=token)
+        status, body = call(COPY_2, "GET", f"/api/silicons/{SILICON}/hooks", token=token)
         answered = time.monotonic() - begun
         check(status == 200, f"it answered {status}: {body}")
         check(answered > 5.5, f"it was too quick to prove anything: {answered:.1f} s")
@@ -752,9 +752,9 @@ def restart(copies, migrate_settings, token, hook, before):
     check(after == before, f"before: {before}; after: {after}")
     copies()
     for port in (COPY_1, COPY_2):
-        status, found = call(port, "GET", f"/api/v3/silicons/{SILICON}/hooks/{hook['id']}", token=token)
+        status, found = call(port, "GET", f"/api/silicons/{SILICON}/hooks/{hook['id']}", token=token)
         check(status == 200 and found["endpoint_key"] == hook["endpoint_key"], f"the hook answered {status}: {found}")
-        status, events = call(port, "GET", f"/api/v3/silicons/{SILICON}/events?limit=5", token=token)
+        status, events = call(port, "GET", f"/api/silicons/{SILICON}/events?limit=5", token=token)
         check(status == 200 and "id" in json.dumps(events), f"the history answered {status}: {events}")
     return f"{after}; migrate ran again and changed neither schema, rights, history nor counts"
 
@@ -799,7 +799,7 @@ def slow_uploads(token, ingress, accepted):
             if number % 2:
                 status, body = call(COPY_1, "POST", ingress, {"small": number})
             else:
-                status, body = call(COPY_1, "GET", f"/api/v3/silicons/{SILICON}/hooks", token=token)
+                status, body = call(COPY_1, "GET", f"/api/silicons/{SILICON}/hooks", token=token)
             slowest = max(slowest, time.monotonic() - begun)
             check(status == 200, f"a small request answered {status}: {body}")
         accepted[0] += 20
@@ -856,7 +856,7 @@ def large_pages(serve_settings, token, accepted):
             check(status == 200, f"a webhook answered {status}: {receipt}")
             sent.append(receipt["receipt_id"])
         accepted[0] += len(sent)
-        address = f"/api/v3/silicons/{SILICON}/hooks/{hook['id']}/events?limit=100"
+        address = f"/api/silicons/{SILICON}/hooks/{hook['id']}/events?limit=100"
         start("pages", ["serve"], {**serve_settings, "HOOK_BIND_ADDR": f"0.0.0.0:{STRICT}"})
         failed, times, small = [], [], []
         try:
@@ -882,7 +882,7 @@ def large_pages(serve_settings, token, accepted):
                 pages = [pool.submit(attempt, page, address) for _ in range(40)]
                 while not all(asked.done() for asked in pages):
                     begun = time.monotonic()
-                    asked = attempt(call, STRICT, "GET", f"/api/v3/silicons/{SILICON}/hooks", None, token)
+                    asked = attempt(call, STRICT, "GET", f"/api/silicons/{SILICON}/hooks", None, token)
                     small.append(time.monotonic() - begun)
                     if asked and asked[0] != 200:
                         failed.append(f"a small request answered {asked}")
@@ -997,9 +997,9 @@ def moved_database(serve_settings, migrate_settings):
                     {"kind": "silicon", "uuid": SILICON, "id": "si:pod-cos", "custodian": CUSTODIAN}):
         control("POST", "/accounts/add", account)
     token = control("POST", "/accounts/token", {"uuid": SILICON})["access_token"]
-    status, hook = call(COPY_1, "POST", f"/api/v3/silicons/{SILICON}/hooks", {"name": "Moves"}, token)
+    status, hook = call(COPY_1, "POST", f"/api/silicons/{SILICON}/hooks", {"name": "Moves"}, token)
     check(status == 201 and hook["signing_secret"], f"creating a hook answered {status}: {hook}")
-    secret, one = hook["signing_secret"], f"/api/v3/silicons/{SILICON}/hooks/{hook['id']}"
+    secret, one = hook["signing_secret"], f"/api/silicons/{SILICON}/hooks/{hook['id']}"
     ingress = f"/silicon/{SILICON}/{hook['endpoint_key']}"
     waits = "SELECT count(*) FROM hook_private.ting_outbox WHERE accepted_at IS NULL " \
             f"AND event_id IN (SELECT id FROM hook.events WHERE hook_id = '{hook['id']}')"

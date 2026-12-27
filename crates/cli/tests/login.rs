@@ -180,7 +180,7 @@ async fn an_expiring_token_is_refreshed_once_and_the_rotated_pair_is_saved_first
         .expect("list");
     assert_eq!(
         list.path,
-        format!("/api/v3/silicons/{}/hooks", SILICON.0),
+        format!("/api/silicons/{}/hooks", SILICON.0),
         "a Silicon's own hooks, by uuid"
     );
     assert_eq!(
