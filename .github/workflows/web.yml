@@ -18,7 +18,7 @@ on:
       - "!web/*.md"
       - "!docs-site/*.md"
   push:
-    branches: [main]
+    branches: [staging]
     paths: *website
 
 permissions:
