@@ -5,6 +5,7 @@ name: Rust
 # backend.yml builds the image and tests it, web.yml checks the websites.
 on:
   pull_request:
+    branches: [staging]
   push:
     branches: [main]
 

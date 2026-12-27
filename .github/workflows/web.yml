@@ -5,6 +5,7 @@ name: Web
 # Node 24, because Vercel runs both websites with it.
 on:
   pull_request:
+    branches: [staging]
     paths: &website
       - web/**
       - docs-site/**
