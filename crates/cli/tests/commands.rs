@@ -50,7 +50,7 @@ async fn a_silicon_creates_and_manages_its_own_hooks_by_uuid() {
     let request = last(&server);
     assert_eq!(
         (request.method.as_str(), request.path.as_str()),
-        ("POST", &*format!("/api/silicons/{}/hooks", SILICON.0))
+        ("POST", &*format!("/api/v3/silicons/{}/hooks", SILICON.0))
     );
     assert_eq!(request.body["signature"]["secret"], " provider secret ");
     assert_eq!(request.body["time_zone"], "Asia/Kolkata");
@@ -93,7 +93,7 @@ async fn a_silicon_creates_and_manages_its_own_hooks_by_uuid() {
     let request = last(&server);
     assert_eq!(
         request.path,
-        format!("/api/silicons/{}/hooks/{HOOK_ID}/events", SILICON.0)
+        format!("/api/v3/silicons/{}/hooks/{HOOK_ID}/events", SILICON.0)
     );
     assert_eq!(request.query.as_deref(), Some("limit=5&cursor=abc"));
 }
@@ -123,7 +123,7 @@ async fn a_carbon_must_choose_the_silicon_and_can_save_a_default() {
     assert_eq!(run.code(), 0, "{}", run.stderr());
     assert_eq!(
         last(&server).path,
-        format!("/api/silicons/{}/hooks", SILICON.1)
+        format!("/api/v3/silicons/{}/hooks", SILICON.1)
     );
     assert_eq!(
         hook(
@@ -178,7 +178,7 @@ async fn access_and_allow_list_commands() {
         (request.method.as_str(), request.path.as_str()),
         (
             "PUT",
-            &*format!("/api/silicons/{}/access/c:bob", SILICON.1)
+            &*format!("/api/v3/silicons/{}/access/c:bob", SILICON.1)
         )
     );
     assert_eq!(request.body, json!({"level": "manage"}));
@@ -207,7 +207,7 @@ async fn access_and_allow_list_commands() {
     );
     assert_eq!(
         last(&server).path,
-        format!("/api/silicons/{}/access/me", SILICON.1)
+        format!("/api/v3/silicons/{}/access/me", SILICON.1)
     );
     let run = hook(
         &home,
@@ -241,7 +241,7 @@ async fn access_and_allow_list_commands() {
     );
     assert_eq!(
         last(&server).path,
-        format!("/api/silicons/{}/allow-list/si:friend", SILICON.1)
+        format!("/api/v3/silicons/{}/allow-list/si:friend", SILICON.1)
     );
 }
 
@@ -267,7 +267,7 @@ async fn connect_accounts_prepares_the_hook_then_stores_the_whsec_secret() {
         (tail[0].method.as_str(), tail[0].path.as_str()),
         (
             "POST",
-            &*format!("/api/silicons/{}/hooks/accounts", SILICON.0)
+            &*format!("/api/v3/silicons/{}/hooks/accounts", SILICON.0)
         )
     );
     assert_eq!(tail[1].method, "PATCH");

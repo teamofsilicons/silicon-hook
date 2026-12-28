@@ -176,15 +176,15 @@ mod tests {
         assert!(advertised_versions(&headers).is_err());
 
         let mut pinned = HeaderMap::new();
-        assert!(check_pinned(&pinned, "/api/version").is_ok());
+        assert!(check_pinned(&pinned, "/api/v3/version").is_ok());
         pinned.insert("silicon-hook-api-version", HeaderValue::from_static("v3"));
-        assert!(check_pinned(&pinned, "/api/version").is_ok());
+        assert!(check_pinned(&pinned, "/api/v3/version").is_ok());
         assert!(check_pinned(&pinned, "/healthz").is_ok());
         pinned.insert("silicon-hook-api-version", HeaderValue::from_static("v2"));
         assert!(matches!(
-            check_pinned(&pinned, "/api/version"),
+            check_pinned(&pinned, "/api/v3/version"),
             Err(AppError::BadRequest { .. })
         ));
-        assert!(check_pinned(&pinned, "/api/version").is_ok());
+        assert!(check_pinned(&pinned, "/api/v3/version").is_ok());
     }
 }

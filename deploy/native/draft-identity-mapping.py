@@ -9,7 +9,7 @@ repository).
 
 Reads every id Hook stored before 1.0 (hook_private.identity_links rows found in
 Hook's data, so the URL must be the migrator's) and looks each one up at Silicon
-Accounts by its current id (GET /accounts/by-id/{id}, with Hook's app
+Accounts by its current id (GET /v1/accounts/by-id/{id}, with Hook's app
 credentials). It writes mapping.csv (`iam_public_id,accounts_uuid`) with the
 ids it could resolve to an active account of the same kind, and a JSON report
 beside it (mapping.csv.report.json) that also lists, for each Silicon, its
@@ -66,8 +66,8 @@ def stored_ids(database_url, psql):
 
 
 def lookup(accounts_url, app_id, secret, identifier, opener=urllib.request.urlopen, sleep=time.sleep):
-    """(status, body) of GET /accounts/by-id/{id}; retries a 429 after its Retry-After."""
-    url = f"{accounts_url.rstrip('/')}/accounts/by-id/{urllib.parse.quote(identifier.lower(), safe=':')}"
+    """(status, body) of GET /v1/accounts/by-id/{id}; retries a 429 after its Retry-After."""
+    url = f"{accounts_url.rstrip('/')}/v1/accounts/by-id/{urllib.parse.quote(identifier.lower(), safe=':')}"
     token = base64.b64encode(f"{app_id}:{secret}".encode()).decode()
     for _ in range(5):
         request = urllib.request.Request(url, headers={"Authorization": f"Basic {token}", "Accept": "application/json",

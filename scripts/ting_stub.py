@@ -2,9 +2,9 @@
 """A stand-in for Ting that checks Hook's Silicon Accounts proofs for real.
 
 Hook calls Ting with `Authorization: Bearer sap_...`. This stub answers Hook's
-three Ting calls (POST /tings, /subscriptions, /sent/query) in the
+three Ting calls (POST /v1/tings, /v1/subscriptions, /v1/sent/query) in the
 shapes of Hook's Ting contract, and verifies every proof with Silicon Accounts
-(`POST /proofs/verify`) using the receiving app's own credentials, as Ting
+(`POST /v1/proofs/verify`) using the receiving app's own credentials, as Ting
 will. Each call is written to a JSON-lines journal (proof digests, never
 tokens) that tests read.
 
@@ -48,7 +48,7 @@ def verify(proof):
     """Asks Silicon Accounts about the proof with the receiving app's credentials."""
     credentials = base64.b64encode(f"{CONFIG['app_id']}:{CONFIG['app_secret']}".encode()).decode()
     request = urllib.request.Request(
-        f"{CONFIG['accounts']}/proofs/verify", method="POST",
+        f"{CONFIG['accounts']}/v1/proofs/verify", method="POST",
         data=json.dumps({"proof_token": proof}).encode(),
         headers={"Authorization": f"Basic {credentials}", "Content-Type": "application/json"})
     try:
@@ -118,7 +118,7 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length) or b"{}")
         except ValueError:
             return self.answer(400, {"error": {"code": "invalid_input"}})
-        call = {"/tings": "send", "/subscriptions": "subscribe", "/sent/query": "receipt"}.get(self.path)
+        call = {"/v1/tings": "send", "/v1/subscriptions": "subscribe", "/v1/sent/query": "receipt"}.get(self.path)
         if call is None:
             return self.answer(404, {"error": {"code": "not_found"}})
         header = self.headers.get("Authorization", "")

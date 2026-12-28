@@ -33,7 +33,7 @@ def sign_in_web(h, carbon):
 def scenario_1(h):
     h.begin(1, "a Carbon signs in like the web does and manages its Silicon's hooks over the API")
     status, info = h.call("GET", "auth/accounts")
-    h.check("GET /api/auth/accounts (public) names Hook's app id and the stack as the token issuer",
+    h.check("GET /api/v3/auth/accounts (public) names Hook's app id and the stack as the token issuer",
             status == 200 and info.get("app_id") == h.app_id and info["token"]["issuer"] == h.accounts_url
             and info.get("delivery") == "disabled", {k: info.get(k) for k in ("app_id", "accounts_url", "delivery")}
             if status == 200 else info)

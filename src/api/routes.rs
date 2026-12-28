@@ -76,7 +76,7 @@ pub(super) fn router(state: ApiState, settings: &ServerSettings) -> Router {
         .max(settings.max_management_body_bytes);
     let places = Arc::new(Places::new(settings.concurrency_limit, largest_body));
     system
-        .merge(versioned_router("/api", settings))
+        .merge(versioned_router("/api/v3", settings))
         .merge(webhook)
         .merge(ingress)
         .merge(retired)
@@ -119,7 +119,7 @@ async fn retired_api_version() -> AppError {
         http::StatusCode::GONE,
         "api_version_sunset",
         format!(
-            "Hook API v1 and v2 are retired. Use /api with a Silicon Accounts access token issued to Hook (Authorization: Bearer). See {}.",
+            "Hook API v1 and v2 are retired. Use /api/v3 with a Silicon Accounts access token issued to Hook (Authorization: Bearer). See {}.",
             crate::endpoints::API_GUIDE
         ),
     )
@@ -356,7 +356,7 @@ mod tests {
         let origin = "https://standalone.example";
         let preflight = Request::builder()
             .method("OPTIONS")
-            .uri("/api/silicons/si:cos/hooks")
+            .uri("/api/v3/silicons/si:cos/hooks")
             .header("origin", origin)
             .header("access-control-request-method", "PATCH")
             .header(
@@ -379,7 +379,7 @@ mod tests {
         );
         assert!(!headers.contains_key("access-control-allow-credentials"));
 
-        let request = Request::get("/api/auth/status")
+        let request = Request::get("/api/v3/auth/status")
             .header("origin", origin)
             .body(Body::empty())?;
         let (status, headers, _) = call(&api, request).await?;
@@ -408,7 +408,7 @@ mod tests {
         let Some(api) = test_api().await? else {
             return Ok(());
         };
-        let (status, headers, body) = call(&api, get("/api/auth/accounts", None)?).await?;
+        let (status, headers, body) = call(&api, get("/api/v3/auth/accounts", None)?).await?;
         assert_eq!(status, StatusCode::OK);
         assert!(headers["cache-control"].to_str()?.contains("no-store"));
         assert_eq!(body["app_id"], "hook");
@@ -419,13 +419,13 @@ mod tests {
         assert!(!body.to_string().contains("secret"));
 
         let token = api.accounts.token("8HV", "silicon", "si:cos");
-        let (status, _, body) = call(&api, get("/api/auth/status", Some(&token))?).await?;
+        let (status, _, body) = call(&api, get("/api/v3/auth/status", Some(&token))?).await?;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             body,
             json!({"authenticated": true, "app_id": "hook", "uuid": "8HV", "id": "si:cos", "kind": "silicon"})
         );
-        let (status, headers, body) = call(&api, get("/api/auth/status", None)?).await?;
+        let (status, headers, body) = call(&api, get("/api/v3/auth/status", None)?).await?;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert!(headers.contains_key("www-authenticate"));
         assert_eq!(body["error"]["code"], "unauthenticated");
@@ -467,7 +467,7 @@ mod tests {
             ),
             ("not-a-jwt".to_owned(), "token_malformed"),
         ] {
-            let (status, _, body) = call(&api, get("/api/auth/status", Some(&token))?).await?;
+            let (status, _, body) = call(&api, get("/api/v3/auth/status", Some(&token))?).await?;
             assert_eq!(status, StatusCode::UNAUTHORIZED, "{code}: {body}");
             assert_eq!(body["error"]["code"], code, "{body}");
             assert!(
@@ -487,7 +487,7 @@ mod tests {
         };
         let first = api.accounts.token("8HV", "silicon", "si:cos");
         assert_eq!(
-            call(&api, get("/api/auth/status", Some(&first))?)
+            call(&api, get("/api/v3/auth/status", Some(&first))?)
                 .await?
                 .0,
             StatusCode::OK
@@ -504,7 +504,7 @@ mod tests {
                 "iat": now, "kind": "silicon", "id": "si:cos", "mid": "hook:8HV", "fid": "f-8HV"}),
         );
         // The cached set predates the key; the first unknown kid refetches.
-        let (status, _, body) = call(&api, get("/api/auth/status", Some(&token))?).await?;
+        let (status, _, body) = call(&api, get("/api/v3/auth/status", Some(&token))?).await?;
         assert_eq!(status, StatusCode::OK, "{body}");
         Ok(())
     }
@@ -572,7 +572,7 @@ mod tests {
             assert!(
                 body["error"]["message"]
                     .as_str()
-                    .is_some_and(|text| text.contains("/api"))
+                    .is_some_and(|text| text.contains("/api/v3"))
             );
         }
         let (_, _, contracts) = call(&api, get("/api/contracts", None)?).await?;

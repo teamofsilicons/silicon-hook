@@ -30,7 +30,7 @@ impl Signed {
         let (status, created) = api
             .call(
                 Method::POST,
-                "/api/silicons/si:cos/hooks",
+                "/api/v3/silicons/si:cos/hooks",
                 Some(&token),
                 Some(&json!({"name": "Signed"})),
             )
@@ -163,7 +163,7 @@ const SIGN_IN: &str = "Bearer made-up-sign-in";
 async fn shown(api: &TestApi, token: &str) -> Result<Vec<Value>> {
     let mut shown = Vec::new();
     for part in ["events", "blocked-requests"] {
-        let path = format!("/api/silicons/si:cos/{part}");
+        let path = format!("/api/v3/silicons/si:cos/{part}");
         let (status, page) = api.call(Method::GET, &path, Some(token), None).await?;
         assert_eq!(status, StatusCode::OK, "{page}");
         assert_eq!(page["items"].as_array().map(Vec::len), Some(1), "{page}");
@@ -197,7 +197,7 @@ async fn a_senders_sign_in_is_checked_but_neither_kept_nor_shown() -> Result<()>
         "signature_encoding": "hex",
         "secret": "made-up-secret",
     }});
-    let hooks = "/api/silicons/si:cos/hooks";
+    let hooks = "/api/v3/silicons/si:cos/hooks";
     let (status, created) = api
         .call(Method::POST, hooks, Some(&token), Some(&hook))
         .await?;
