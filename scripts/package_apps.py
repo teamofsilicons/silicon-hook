@@ -167,7 +167,7 @@ def check_native(data, target):
 
 
 def verify_binary(path, target):
-    """Compatibility entry point for scripts/package-backend.py: ValueError on refusal."""
+    """Check that the executable matches the requested package target."""
     try:
         return check_native(Path(path).read_bytes(), target)
     except (PackageError, struct.error) as error:

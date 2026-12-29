@@ -64,6 +64,15 @@ impl PostgresStore {
         silicon_segment: &str,
         endpoint_key: &EndpointKey,
     ) -> Result<EndpointResolution, StoreError> {
+        self.route_sender(silicon_segment, endpoint_key, None).await
+    }
+
+    pub(crate) async fn route_sender(
+        &self,
+        silicon_segment: &str,
+        endpoint_key: &EndpointKey,
+        sender: Option<std::net::IpAddr>,
+    ) -> Result<EndpointResolution, StoreError> {
         let row = sqlx::query_as::<_, RoutedHookRow>(concat!(
             "WITH ingress_clock AS MATERIALIZED (SELECT clock_timestamp() AS database_time) ",
             "SELECT ",
@@ -73,11 +82,17 @@ impl PostgresStore {
             "SELECT 1 FROM hook_private.account_ids AS seen ",
             "WHERE seen.account_uuid = hooks.silicon_uuid AND seen.public_id = $1)) AS path_matches, ",
             "EXISTS (SELECT 1 FROM hook_private.accounts AS owner ",
-            "WHERE owner.uuid = hooks.silicon_uuid AND owner.deleted_at IS NOT NULL) AS owner_deleted ",
+            "WHERE owner.uuid = hooks.silicon_uuid AND owner.deleted_at IS NOT NULL) AS owner_deleted, ",
+            "(SELECT public_id FROM hook_private.accounts WHERE uuid=hooks.silicon_uuid) AS public_id, ",
+            "EXISTS (SELECT 1 FROM hook_private.observer_subscriptions ",
+            "WHERE silicon_uuid=hooks.silicon_uuid) AS observed, ",
+            "(SELECT blocked_until FROM hook_private.ip_blocks ",
+            "WHERE hook_id=hooks.id AND remote_ip=$3 AND blocked_until>ingress_clock.database_time) AS blocked_until ",
             "FROM hook.hooks CROSS JOIN ingress_clock WHERE hooks.endpoint_key = $2"
         ))
         .bind(silicon_segment)
         .bind(endpoint_key.as_str())
+        .bind(sender)
         .fetch_optional(&self.pool)
         .await?;
         if let Some(row) = row {
@@ -93,6 +108,9 @@ impl PostgresStore {
                 EndpointResolution::Active {
                     hook: Box::new(hook),
                     database_time,
+                    blocked_until: row.blocked_until,
+                    public_id: row.public_id,
+                    observed: row.observed,
                 }
             } else {
                 EndpointResolution::Inactive

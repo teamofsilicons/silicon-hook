@@ -56,6 +56,12 @@ pub enum EndpointResolution {
         hook: Box<Hook>,
         /// Database timestamp sampled by the same statement.
         database_time: OffsetDateTime,
+        /// A current block on the sender, if any.
+        blocked_until: Option<OffsetDateTime>,
+        /// The owner's current display id.
+        public_id: Option<String>,
+        /// Whether to use transactional observer fanout.
+        observed: bool,
     },
     /// The key belongs to a disabled or deleted hook.
     Inactive,
@@ -296,6 +302,10 @@ pub enum RestoreHookOutcome {
 /// A verified request to append to a hook's log and its Silicon's stream.
 #[derive(Clone, Debug)]
 pub struct AcceptEvent {
+    /// Silicon display id at routing time.
+    pub public_id: Option<String>,
+    /// Whether this Silicon has observers.
+    pub observed: bool,
     /// Ting delivery to queue with the event; `None` while delivery is off or
     /// the hook's Silicon is not linked to an account yet.
     pub delivery: Option<EventDelivery>,

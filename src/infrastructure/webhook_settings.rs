@@ -4,7 +4,7 @@
 //! points at Hook's `/webhook`, holds a signing secret, is active, and includes
 //! the updates that carry them. Update picks made elsewhere survive setting the
 //! URL again (Silicon Apps' recommended set leaves out `custodian_change`), so
-//! `hook-api` reads the settings once at startup and warns about anything that
+//! `hook-server serve` reads the settings once at startup and warns about anything that
 //! would make it miss events. Nothing here blocks startup.
 
 use serde_json::Value;

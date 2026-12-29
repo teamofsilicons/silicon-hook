@@ -76,7 +76,7 @@ pub(super) async fn status(
     Extension(state): Extension<ApiState>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    auth::authenticate(&state, &headers).await?;
+    auth::authenticate(&state, &headers, auth::Check::Read).await?;
     Ok(Json(match state.application.delivery() {
         Some(_) => serde_json::json!({"enabled": true, "transport": "ting"}),
         None => serde_json::json!({"enabled": false, "reason": DELIVERY_DISABLED}),
@@ -92,7 +92,7 @@ pub(super) async fn register_recipient(
     body: Bytes,
 ) -> Result<Json<serde_json::Value>, AppError> {
     require_empty_body(&body)?;
-    let caller = auth::authenticate(&state, &headers).await?;
+    let caller = auth::authenticate(&state, &headers, auth::Check::Live).await?;
     let ting = delivery(&state)?;
     let recipient = TingRecipient {
         uuid: caller.actor.uuid().as_str().to_owned(),
@@ -138,7 +138,7 @@ pub(super) async fn publication_status(
     let event_id: EventId = event_id
         .parse()
         .map_err(|_| AppError::validation("invalid_event_id"))?;
-    let (_, context) = auth::authorize(&state, &headers, &silicon).await?;
+    let (_, context) = auth::authorize(&state, &headers, auth::Check::Read, &silicon).await?;
     if !authorize(&context, Action::ReadEvents).is_allowed() {
         return Err(AppError::Forbidden);
     }

@@ -103,6 +103,11 @@ pub struct EventRecord {
 }
 
 impl EventRecord {
+    pub(crate) fn with_sequence(mut self, sequence: DeliverySequence) -> Self {
+        self.snapshot.delivery_sequence = sequence;
+        self
+    }
+
     /// Creates a verified event for a hook.
     #[must_use]
     pub fn accept(

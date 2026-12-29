@@ -1,0 +1,13 @@
+app = "hook"
+crate = "silicon-hook-cli"
+targets = [
+    "linux-x86_64", "linux-aarch64", "macos-x86_64", "macos-aarch64",
+    "windows-x86_64", "windows-aarch64",
+]
+code = [
+    "crates/cli", "crates/client", "packaging/apps.yaml.in",
+    ":(exclude,glob)crates/*/tests/**", ":(exclude,glob)crates/*/*.md",
+]
+crates = ["silicon-hook-client", "silicon-hook-cli"]
+# The native runners start each binary before the packing job.
+checked_in_build = true

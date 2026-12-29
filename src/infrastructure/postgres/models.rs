@@ -69,6 +69,9 @@ pub(super) struct RoutedHookRow {
     pub(super) clocked: ClockedHookRow,
     pub(super) path_matches: bool,
     pub(super) owner_deleted: bool,
+    pub(super) blocked_until: Option<OffsetDateTime>,
+    pub(super) public_id: Option<String>,
+    pub(super) observed: bool,
 }
 
 impl TryFrom<HookRow> for Hook {

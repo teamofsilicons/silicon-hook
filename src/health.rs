@@ -206,6 +206,7 @@ pub(crate) async fn listen(
         .await
         .with_context(|| format!("failed to bind the health listener at {address}"))?;
     let app = Router::new()
+        .route("/health", get(|| async { "ok" }))
         .route("/healthz", get(|| async { Json(json!({"status": "ok"})) }))
         .route("/readyz", get(ready))
         .with_state(readiness);

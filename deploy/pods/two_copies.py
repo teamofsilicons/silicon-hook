@@ -42,7 +42,7 @@ STOP_LIMIT = 25
 CERTIFICATES = "/certificates"
 TLS = f"?sslmode=verify-full&sslrootcert={CERTIFICATES}/rds.pem"
 # Every check has to run: a test that tested nothing is a failure.
-CHECKS = 18 + WITH_API_TEST
+CHECKS = 19 + WITH_API_TEST
 SILICON, CUSTODIAN, STRANGER = "SPodCos1", "CPodAlice1", "CPodBob1"
 
 results = []  # (title, passed, only needed when two copies run next to each other)
@@ -571,15 +571,38 @@ def each_once(expected, limit=60):
     check(waiting == "0", f"{waiting} sends still wait")
 
 
-@point("3. work on a timer happens once: every event reaches Ting exactly once")
+@point("3. every event reaches Ting exactly once in stream order")
 def once(ingress, accepted):
+    before = set(received()["by_key"])
     count = 80
     for number in range(count):
         status, body = call(COPY_1 if number % 2 else COPY_2, "POST", ingress, {"n": number})
         check(status == 200, f"a webhook answered {status}: {body}")
     accepted[0] += count
     each_once(accepted[0])
+    sequence = [item["body"]["data"]["data"]["metadata"]["delivery_sequence"]
+                for item in received()["sends"] if item["key"] not in before and item["for"] == SILICON]
+    check(len(sequence) == count and sequence == list(range(sequence[0], sequence[0] + count)),
+          f"unexpected delivery order: {sequence}")
     return f"{count} webhooks accepted, half by each copy; {accepted[0]} events at Ting, none twice"
+
+
+@point("3. the surviving copy delivers an acknowledged webhook", only_two=True)
+def survivor(copies, ingress, accepted):
+    control("POST", "/ting/mode", {"mode": "down"})
+    try:
+        status, body = call(COPY_1, "POST", ingress, {"survivor": True})
+        check(status == 200, f"a webhook answered {status}: {body}")
+        accepted[0] += 1
+        docker("kill", "-s", "KILL", f"{RUN}-copy-1")
+        remove("copy-1")
+        check(answer("SELECT count(*) FROM hook_private.ting_outbox WHERE accepted_at IS NULL") == "1",
+              "the committed send must still be waiting")
+    finally:
+        control("POST", "/ting/mode", {"mode": "normal"})
+    each_once(accepted[0], limit=150)
+    copies(first_only=True)
+    return "copy 1 answered ok and died with Ting away; copy 2 delivered before copy 1 restarted"
 
 
 @point("3. both copies killed in the middle of a send: nothing is lost, and Ting takes nothing twice")
@@ -601,7 +624,7 @@ def killed(copies, ingress, accepted):
     waiting = "SELECT count(*) FROM hook_private.ting_outbox WHERE accepted_at IS NULL"
     left = int(answer(waiting))
     copies()
-    # Another copy takes over a send only when its reservation of three minutes is over.
+    # Another copy takes over a send only when its reservation is over.
     wait_for(lambda: answer(waiting) == "0", 240, lambda: f"{answer(waiting)} sends still wait")
     sent = {name: received()["by_key"][name] for name in unknown}
     check(all(counts["bodies"] == 1 for counts in sent.values()), f"a repeated send has another content: {sent}")
@@ -618,7 +641,8 @@ def killed(copies, ingress, accepted):
 @point("3. two workers clean up together, and one that is killed holds nobody up")
 def workers(settings, ingress, accepted):
     for name, port in (("worker-1", WORKER_1), ("worker-2", WORKER_2)):
-        start(name, ["worker"], {**settings, "HOOK_ENVIRONMENT": "development", "HOOK_BIND_ADDR": f"0.0.0.0:{port}"},
+        start(name, ["worker"], {**settings, "HOOK_ENVIRONMENT": "development", "HOOK_BIND_ADDR": f"0.0.0.0:{port}",
+                                      "HOOK_MAINTENANCE_INTERVAL_SECONDS": "5"},
               memory="128m")
     for name, port in (("worker-1", WORKER_1), ("worker-2", WORKER_2)):
         wait_status(port, "/healthz", 200, name=name)
@@ -1105,10 +1129,11 @@ def main():
     # The stand-ins speak plain http, which Hook accepts only outside production.
     test_only = {"HOOK_ENVIRONMENT": "development", "HOOK_TING_POLL_MILLISECONDS": "100"}
 
-    def copies():
-        for name, port in (("copy-1", COPY_1), ("copy-2", COPY_2)):
+    def copies(first_only=False):
+        instances = [("copy-1", COPY_1)] if first_only else [("copy-1", COPY_1), ("copy-2", COPY_2)]
+        for name, port in instances:
             start(name, ["serve"], {**settings["serve"], **test_only, "HOOK_BIND_ADDR": f"0.0.0.0:{port}"})
-        for name, port in (("copy-1", COPY_1), ("copy-2", COPY_2)):
+        for name, port in instances:
             wait_status(port, "/readyz", 200, name=name)
 
     if not migrate_first({**settings["migrate"], "HOOK_ENVIRONMENT": "development"}):
@@ -1129,6 +1154,7 @@ def main():
     shared_state(token)
     senders(token)
     once(ingress, accepted)
+    survivor(copies, ingress, accepted)
     killed(copies, ingress, accepted)
     workers(settings["worker"], ingress, accepted)
     if not stop_while_busy(token, ingress, accepted):

@@ -1,6 +1,6 @@
 # Silicon Hook
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 Silicon Hook gives every Silicon its own signed webhook endpoints. A provider
 such as GitHub, Stripe or Silicon Accounts posts to an endpoint, Hook verifies
@@ -126,23 +126,19 @@ Blocked addresses receive `403 ip_blocked`; nothing they send is stored.
 
 One Rust modular monolith with independently scalable processes:
 
-- `hook-api` serves management, provider ingress, history, publication status
-  and Hook's Silicon Accounts webhook (`POST /webhook`), and publishes committed
-  records through Ting when delivery is on.
-- `hook-worker` purges 14-day logs, expired 45-day deletions, stale address
-  blocks and expired idempotency records in bounded, fair batches. Hook records
-  no telemetry.
-- `hook-migrate` is the only process that applies PostgreSQL migrations; its
-  `link-identities` command links identities stored before 1.0 to Silicon
-  Accounts uuids.
-- `hook-contract` reports and changes API major lifecycle state.
-- `hook-server` is the one program in the container image. Its commands `serve`,
-  `worker` and `migrate` do the work of the first three, and several copies of it
-  can run at once ([Hook as pods](deploy/pods/README.md)).
+- `hook-server serve` receives provider requests and Accounts events, serves the
+  management API and publishes committed events to Ting.
+- `hook-server worker` purges expired records in bounded batches every ten minutes.
+- `hook-server migrate` applies migrations and runtime grants. The separate
+  `hook-server link-identities` command links pre-1.0 accounts after review.
+
+[Hook as pods](deploy/pods/README.md) explains how copies share PostgreSQL.
 
 Every API call carries a Silicon Accounts access token issued to Hook (audience
 `hook`), verified against Silicon Accounts' published keys and confirmed active
-through app-token introspection on every protected request. Interfaces use the
+through app-token introspection. Hook follows sign-outs and remembers ordinary
+read checks. Sign-in status, keys, secrets, access rights and changes use a
+live check. Interfaces use the
 [standalone API guide](docs/interfaces/README.md). The official `silicon-accounts-client` crate does both.
 PostgreSQL is authoritative: hooks, encrypted secrets, request logs, delivery
 sequences, pending publications, grants, allow-lists, the account cache and
@@ -168,9 +164,10 @@ HOOK_BIND_ADDR=127.0.0.1:8081 cargo run --bin hook-server worker   # in another 
 ```
 
 `docker compose up --build` runs the same processes, with separate runtime roles
-and the grant manifest applied. Each executable validates only the configuration it owns: in
-production the API secrets reach only the API, and the migrator's database URL
-only `migrate`. [Configuration](docs/configuration.md) and
+and the grant manifest applied. Each command validates its own configuration.
+The normal rollout gives the migrator URL only to `migrate`. The one-time
+`link-identities` command also needs it and verifies new links with Accounts.
+[Configuration](docs/configuration.md) and
 [deployment](docs/deployment.md) list every variable; the privilege manifest and
 the API/worker matrix are in [deploy/postgres/README.md](deploy/postgres/README.md).
 
@@ -185,7 +182,7 @@ of the sender.
 one command: it builds, creates and migrates `hook_e2e` (PostgreSQL on 5460, with
 separate API and worker roles and the grant manifest), points Hook's Silicon
 Accounts webhook at `http://127.0.0.1:4201/webhook` and proves it with a signed
-ping, then starts `hook-api` on 4201 and `hook-worker`. `--ting-stub` adds a Ting
+ping, then starts `hook-server serve` on 4201 and `hook-server worker`. `--ting-stub` adds a Ting
 stand-in on 4202 that verifies every proof Hook presents with the receiving app's
 own credentials. `restart` keeps the data, keys and webhook secret; `stop`,
 `status` and `down` (which also drops the database and removes the webhook) do
@@ -198,7 +195,7 @@ tokens: a Carbon signed in like the web manages its Silicon's hooks over the API
 Silicon and a Carbon use the CLI (short-lived token, device flow, refresh, logout),
 access follows custodians and grants, every Silicon Accounts webhook event changes
 what it should (forged and replayed deliveries change nothing), a restart keeps
-sessions working, protected calls fail closed and provider ingress continues during an Accounts outage,
+sessions working, live checks fail closed and provider ingress continues during an Accounts outage,
 Hook's proofs to Ting verify and renew and the Silicon's receiving host hydrates
 what Ting delivers, and the packaged CLI answers the Silicon Apps discovery
 commands. It needs `HOOK_E2E_MINT` and
@@ -225,13 +222,12 @@ Database tests create and drop their own database and runtime roles on the
 server `HOOK_TEST_POSTGRES_URL` names (an administrator URL) and skip, saying
 why, without it. On GitHub they fail instead of skipping.
 
-Every pull request, drafts too, and every commit on `main` runs them:
+Pull requests into `staging`, including drafts, and every staging push run the checks:
 
 - `.github/workflows/rust.yml`: everything above except the documentation website
 - `.github/workflows/backend.yml`: builds the image and runs all backend tests against it
-  (`deploy/pods/test.sh`). On `main` it can also bring the image live, once that is switched on. It is
+  (`deploy/pods/test.sh`). Main promotes the tested image and then the website. It is
   the shared file that `DEPLOYS.md` in `teamofsilicons/silicon-infrastructure` explains
-- `.github/workflows/web.yml`: the web console and the documentation website, only when something they
-  are built from changed
+- `.github/workflows/web.yml`: the web console and the documentation website, without path filters
 
-Releases are built by `.github/workflows/release.yml` ([releases](docs/releases.md)).
+Staging packages are built by `.github/workflows/release.yml` ([releases](docs/releases.md)).

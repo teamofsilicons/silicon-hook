@@ -1,18 +1,17 @@
 # Hook's backend
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 ## What this is
 
-The server behind Hook: one Rust crate, `silicon-hook`, that builds five programs.
+The `silicon-hook` crate builds `hook-server`. [Hook as pods](../deploy/pods/README.md) describes the image.
 
-| Program | What it does |
+| Command | What it does |
 | --- | --- |
-| `hook-server` | The one program in the container image: `serve`, `worker` and `migrate` do what the next three programs do. [Hook as pods](../deploy/pods/README.md) explains the differences. |
-| `hook-api` | Receives webhooks, serves the API, and sends accepted events to Ting. |
-| `hook-worker` | Deletes what is past its keeping time. |
-| `hook-migrate` | Creates and updates the database tables. `link-identities` links pre-1.0 identities. |
-| `hook-contract` | For operators: shows or changes the state of an API version. |
+| `serve` | Receives webhooks, serves the API and sends accepted events to Ting. |
+| `worker` | Deletes expired records at startup and every ten minutes. |
+| `migrate` | Updates PostgreSQL and grants runtime privileges. |
+| `link-identities` | Verifies and links pre-1.0 identities. |
 
 Companies such as GitHub call the webhook URLs. The `hook` CLI, the web console and other
 people's interfaces call the API. [openapi.yaml](../openapi.yaml) describes every address,
@@ -24,18 +23,23 @@ and the server also serves it at `/api/openapi.yaml`.
 
 1. `api/routes.rs` sends it to `receive` in `api/handlers.rs`, which works out the sender's
    IP address (`api/extractors.rs`).
-2. `application/ingress.rs` finds the hook by its key and refuses senders that are blocked.
+2. `application/ingress.rs` looks up the hook, sender block and observers together.
 3. `domain/signature/` rebuilds the bytes the company signed and checks the signature, unless
    the hook accepts unsigned requests.
-4. A good request is saved in `hook.events`. A bad one goes to `hook.blocked_requests`, and
+4. One statement assigns a number, saves a good request in `hook.events` and queues delivery.
+   With observers, a transaction also checks each observer's access.
+   A bad request goes to `hook.blocked_requests`, and
    its sender gets a strike. Twenty strikes on one hook block that sender for a day.
 5. If delivery is on, the same database transaction also queues a message for Ting.
-   `delivery/publisher.rs` sends the queue and tries again until Ting confirms.
+   Commit wakes `delivery/publisher.rs`. It batches due sends in sequence order
+   and retries unconfirmed entries from PostgreSQL, even after a restart.
+   Each batch runs in its own task so a queue scan can't stall confirmation.
 
-**Somebody calls the API** at `/api/v3/...`:
+**Somebody calls the API** at `/v1/...` or `/api/v3/...`:
 
 1. `api/auth.rs` reads the access token. `infrastructure/accounts.rs` checks its signature
-   and asks Silicon Accounts whether it is still active.
+   and uses Accounts' `TokenChecker` to hear sign-outs. Changes, keys, access
+   rights and sign-in status use `check_live`.
 2. `application/access.rs` decides whether the caller may open that Silicon's hooks: the
    Silicon itself, its custodian, or an account with a `view` or `manage` grant.
 3. `application/hooks.rs`, `history.rs` and `sharing.rs` do the work. The SQL is in
@@ -44,8 +48,8 @@ and the server also serves it at `/api/openapi.yaml`.
 **Silicon Accounts reports a change** at `/webhook`: `application/accounts_events.rs` applies
 new ids, new custodians, sign-outs and deleted accounts.
 
-Other addresses: `/healthz` (running), `/readyz` (database, permissions and delivery),
-`/api/version` and `/api/contracts` (API versions).
+Other addresses: `/health` (plain `ok`), `/healthz` (running), `/readyz` (database, permissions and delivery),
+`/api/version` and `/api/contracts` (API versions, fixed by the build).
 
 **Several copies run at once** and share only the database. Each event is sent by one copy, one
 worker cleans up at a time, and all copies share one count of lookups at Silicon Accounts
@@ -104,10 +108,10 @@ can be restored for 45 days.
 
 - A webhook with a bad signature also gets `200`. It is kept apart and never delivered.
 - The key in the URL picks the hook. The Silicon's id in the URL may be an older one.
-- API calls need Silicon Accounts to be up. Receiving webhooks does not.
+- A cached ordinary read can work while Accounts is down. A required live check
+  answers 503. Receiving webhooks never needs Accounts.
 - `/readyz` fails when a database permission is missing. `hook-server migrate` gives the
-  permissions itself. After the older `hook-migrate`, run
-  [grant-runtime.sql](../deploy/postgres/README.md) again.
+  permissions itself.
 - Hook does not start when an address is set only under its name from before December 2026.
 - Losing `HOOK_ENCRYPTION_KEYS` makes every saved signing secret unreadable.
 - A program works with a database that a newer version has changed. Hook 1.1.4 and older don't,

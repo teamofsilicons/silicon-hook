@@ -37,12 +37,6 @@ pub(super) async fn run_maintenance_cycle(
             return;
         }
     };
-    if let Err(error) = sqlx::query("SELECT * FROM hook_private.contract_status('v1', false)")
-        .execute(turn.connection())
-        .await
-    {
-        tracing::warn!(%error, "contract lifecycle check failed");
-    }
     let mut active_tasks = [true; MaintenanceTask::ALL.len()];
     let mut result = MaintenanceResult::default();
     let mut failed_tasks = 0_u8;

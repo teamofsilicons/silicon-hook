@@ -70,13 +70,17 @@ pub const MAX_HISTORY_LIMIT: u32 = 10_000;
 #[derive(Clone, Debug)]
 pub struct PostgresStore {
     pool: PgPool,
+    pub(crate) publications: std::sync::Arc<tokio::sync::Notify>,
 }
 
 impl PostgresStore {
     /// Wraps an existing pool.
     #[must_use]
-    pub const fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool) -> Self {
+        Self {
+            pool,
+            publications: std::sync::Arc::default(),
+        }
     }
 
     /// Returns the underlying pool for composition-level health checks.

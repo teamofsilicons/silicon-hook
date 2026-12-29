@@ -285,6 +285,17 @@ impl TingAdapter {
     ///
     /// Returns a proof or Ting failure.
     pub async fn send(&self, prepared_body: &[u8]) -> Result<TingAcceptance, DeliveryError> {
+        self.send_many(&[prepared_body])
+            .await?
+            .pop()
+            .ok_or(DeliveryError::Ting(TingError::InvalidResponse))?
+            .map_err(DeliveryError::Ting)
+    }
+
+    pub(super) async fn send_many(
+        &self,
+        bodies: &[&[u8]],
+    ) -> Result<Vec<Result<TingAcceptance, TingError>>, DeliveryError> {
         let mut retried = false;
         loop {
             let proof = self
@@ -295,7 +306,7 @@ impl TingAdapter {
             match self
                 .inner
                 .client
-                .send(&proof, self.app_id(), prepared_body)
+                .send_many(&proof, self.app_id(), bodies)
                 .await
             {
                 Err(error) if error.proof_refused() && !retried => {

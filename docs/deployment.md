@@ -2,7 +2,7 @@
 
 ## Service configuration
 
-`hook-api` reads these variables (see `.env.example` for every setting):
+`hook-server serve` reads these variables (see `.env.example` for every setting):
 
 | variable | purpose |
 | --- | --- |
@@ -19,14 +19,13 @@ These addresses had other names until December 2026: `HOOK_PUBLIC_BASE_URL`, `AC
 `ACCOUNTS_API_URL` and `HOOK_TING_URL`. Hook does not start while one of them is set without
 its new name, and says which one to set.
 
-`hook-server` is the program in the container image. `hook-server serve` reads the same variables as
-`hook-api`; `hook-server worker` needs only `HOOK_DATABASE_URL`, and `hook-server migrate` only
+`hook-server` is the program in the container image. `hook-server worker` needs only `HOOK_DATABASE_URL`, and `hook-server migrate` only
 `HOOK_MIGRATOR_DATABASE_URL`. [Hook as pods](https://github.com/teamofsilicons/silicon-hook/blob/main/deploy/pods/README.md)
 describes the image, the three database logins and how to run several copies.
 
 Plain `http` is accepted only for loopback hosts and never in production. Hook refuses to
 start when a value is malformed, and names the variable and the reason. Variables from
-earlier versions are no longer read; `hook-api` logs each one it finds together with what
+earlier versions are no longer read; `hook-server serve` logs each one it finds together with what
 replaced it.
 
 Hook's sign-in setup at Silicon Accounts needs the webhook pointed at
@@ -35,37 +34,34 @@ Hook's sign-in setup at Silicon Accounts needs the webhook pointed at
 `silicon.custodian_changed`). Set it with every update, `PUT /v1/apps/hook/webhook` and
 `{"url": "https://<hook backend>/webhook", "events": null}`: setting only the URL keeps
 update picks made earlier, and the recommended picks leave out `custodian_change`. At
-startup `hook-api` reads the webhook settings once and logs either that every event it acts
+startup `hook-server serve` reads the webhook settings once and logs either that every event it acts
 on reaches it, or exactly what is missing (an update, the signing secret, a paused
 subscription, another URL).
 
-## Upgrade to Hook 1.0
+## Upgrading an IAM-era database
 
 1. Back up the PostgreSQL database and the matching encryption keys.
-2. Run the new `hook-migrate`. Migration `0019` adds the Silicon Accounts identity columns
+2. Run the new `hook-server migrate`. Migration `0019` adds the Silicon Accounts identity columns
    next to the existing ones, Hook's account cache, grants, allow-lists, observer
    subscriptions and the identity inventory. It changes no existing value.
-3. Reapply `deploy/postgres/grant-runtime.sql` for the API and worker roles.
+3. Check that the migration applied grants for both runtime roles.
 4. Produce the identity mapping (one line per stored `si:`/`c:` id with its Silicon
    Accounts uuid; `hook_private.identity_links` lists every id Hook holds), review it,
-   and run `hook-migrate link-identities --file mapping.csv --dry-run`, then without
+   and run `hook-server link-identities --file mapping.csv --dry-run`, then without
    `--dry-run`. The report lists ids that are still unmatched and hooks without an owner.
-   Running it again with a corrected file is safe.
+   This operator command needs the migrator URL and, for new links, Hook's
+   Accounts settings to verify each account. Running it again with a corrected file is safe.
 5. Set the variables above and deploy the API and worker. Validate `/healthz`, `/readyz`,
    `/api/version` and `/api/contracts`, then provider ingress on an existing hook URL.
 
 Provider URLs keep working throughout. Until a stored id is linked, its hooks keep
-receiving but cannot be managed. API v1 and v2 answer `410 api_version_sunset`; deploy
+receiving but cannot be managed. The old `/api/v1` and `/api/v2` management paths answer `410 api_version_sunset`; deploy
 the matching CLI, client and web before switching consumers.
 
 ## Where Hook runs
 
-- **API, worker and PostgreSQL**: one ARM64 EC2 host behind Caddy at
-  `https://backend.hook.teamofsilicons.com` (also the provider ingress host). The
-  host serves no pages. Releases are native systemd bundles installed with `deploy/native/install.py`, which takes
-  Hook's Silicon Accounts secrets on the first 1.0 install, backs up before it migrates
-  and rolls back a failed switch ([native releases](../deploy/native/README.md),
-  [the host](../deploy/aws/README.md)).
+- **API and worker**: pods behind `https://backend.hook.teamofsilicons.com`.
+  Provider URLs use this same origin. PostgreSQL holds the queue and all state.
 - **Web console**: a Next.js app on Vercel at `https://hook.teamofsilicons.com`. Its
   server signs Carbons in with Silicon Accounts, keeps the session in a sealed cookie
   and calls the API with the Carbon's access token; the browser never holds a token.
@@ -73,9 +69,8 @@ the matching CLI, client and web before switching consumers.
   as a redirect URI.
 - **Docs**: a static Vercel site at `https://docs.hook.teamofsilicons.com` (below).
 
-Building or publishing this repository does not change those running services.
-Rolling back a release does not reverse a migration: keep the backup the installer
-takes before migrating.
+Staging tests and stores the image. On main the shared release workflow promotes
+that image, then the website. Rollback does not reverse migrations.
 
 ## Next.js console deployment
 
@@ -85,10 +80,10 @@ the frozen install, typecheck and Next build need no secrets. Runtime values are
 address). `SILICON_HOOK_BACKEND_URL` and `SILICON_ACCOUNTS_BACKEND_URL` have defaults; see `web/.env.example` and
 [the console guide](../web/README.md). Secrets belong only on the server.
 
-Self-hosting builds `web/Dockerfile` into a non-root Next standalone server on4200.
+Self-hosting builds `web/Dockerfile` into a non-root Next standalone server on 4200.
 Keep HTTPS termination and register the exact production `/auth/callback` at
 Accounts. The previous IAM cookies require a fresh sign-in. Switch the console
-with the matching APIv3 release and retain the preceding Vercel deployment for
+with the matching API v3 release and retain the preceding Vercel deployment for
 rollback. A frontend rollback cannot reverse database identity migrations.
 
 ## Documentation hosting
@@ -115,4 +110,4 @@ Hook records no telemetry.
 
 ## CLI release artifacts
 
-The [release workflow](releases.md) builds the CLI for six targets and packs one Silicon Apps archive per target; an author of the `hook` app uploads the Linux ones to Silicon Apps. Documentation deployment does not produce or publish CLI binaries.
+The [release workflow](releases.md) builds the CLI for six targets and packs one Silicon Apps archive per target; the shared publisher on main uses the files kept on staging. Documentation deployment does not produce or publish CLI binaries.

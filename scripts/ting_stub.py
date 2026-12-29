@@ -118,7 +118,7 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length) or b"{}")
         except ValueError:
             return self.answer(400, {"error": {"code": "invalid_input"}})
-        call = {"/v1/tings": "send", "/v1/subscriptions": "subscribe", "/v1/sent/query": "receipt"}.get(self.path)
+        call = {"/v1/tings": "send", "/v1/tings/batch": "send", "/v1/subscriptions": "subscribe", "/v1/sent/query": "receipt"}.get(self.path)
         if call is None:
             return self.answer(404, {"error": {"code": "not_found"}})
         header = self.headers.get("Authorization", "")
@@ -143,6 +143,16 @@ class Handler(BaseHTTPRequestHandler):
         if not (entry["valid"] and entry["kind"] == expected[0] and entry["issuing_app"] == CONFIG["issuer"]
                 and entry["receiving_app"] == CONFIG["app_id"] and expected[1] in (entry["scopes"] or [])):
             return self.refuse(401, "invalid_proof", entry)
+        if self.path == "/v1/tings/batch":
+            results = []
+            for item in body["tings"]:
+                status, answer = self.send(item, entry.copy())
+                if status == 401:
+                    return self.answer(status, answer)
+                results.append({"status": status, **({"ting": answer} if status == 202 else answer)})
+            return self.answer(200, {"results": results})
+        if call == "send":
+            return self.answer(*self.send(body, entry))
         getattr(self, call)(body, entry)
 
     def send(self, body, entry):
@@ -154,9 +164,11 @@ class Handler(BaseHTTPRequestHandler):
                 first = not STATE["refused_once"]
                 STATE["refused_once"] = True
             if first:
-                return self.refuse(401, "invalid_proof", {**entry, "on_purpose": True})
+                record({**entry, "on_purpose": True, "outcome": "invalid_proof"})
+                return 401, {"error": {"code": "invalid_proof"}}
         if body.get("type") != f"{CONFIG['issuer']}.webhookReceived" or not isinstance(recipient, str) or not recipient or not body.get("key"):
-            return self.refuse(400, "invalid_input", entry)
+            record({**entry, "outcome": "invalid_input"})
+            return 400, {"error": {"code": "invalid_input"}}
         with LOCK:
             existing = STATE["keys"].get(body["key"])
             created = existing is None
@@ -172,7 +184,7 @@ class Handler(BaseHTTPRequestHandler):
             answer["delivery"] = "required"
         entry.update({"outcome": "accepted", "ting_id": existing["id"]})
         record(entry)
-        self.answer(202, answer)
+        return 202, answer
 
     def subscribe(self, body, entry):
         recipient = body.get("for") or ""

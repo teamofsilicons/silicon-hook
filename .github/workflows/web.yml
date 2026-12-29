@@ -1,24 +1,13 @@
 name: Web
 
-# The web console and the documentation website, when something they are built from changes.
+# The web console and the documentation website on every staging change.
 # The jobs run one after the other. rust.yml and backend.yml check everything else.
 # Node 24, because Vercel runs both websites with it.
 on:
   pull_request:
-    paths: &website
-      - web/**
-      - docs-site/**
-      # What the documentation website shows
-      - docs/**
-      - openapi.yaml
-      - crates/client/Cargo.toml
-      - .github/workflows/web.yml
-      # Notes for developers
-      - "!web/*.md"
-      - "!docs-site/*.md"
+    branches: [staging]
   push:
-    branches: [main]
-    paths: *website
+    branches: [staging]
 
 permissions:
   contents: read

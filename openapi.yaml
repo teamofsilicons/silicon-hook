@@ -13,9 +13,12 @@ info:
 
     **Sign-in.** Every management route takes `Authorization: Bearer <access token>`:
     a Silicon Accounts access token issued to Hook (an EdDSA JWT whose audience is
-    Hook's app id, `hook`). `GET /api/v3/auth/accounts` says where to get one. Interfaces send
+    Hook's app id, `hook`). `GET /v1/auth/accounts` says where to get one.
+    Every `/v1/` operation also answers under `/api/v3/` for installed clients. Interfaces send
     `apps["hook"].access_token` with browser credentials omitted. Every protected
-    call requires Accounts to confirm an active access token issued to Hook.
+    call requires an active access token issued to Hook. Hook remembers ordinary
+    read checks and follows sign-outs. Changes, keys, access rights and sign-in
+    status always require a live check.
     See the [interface guide](https://docs.hook.teamofsilicons.com/interfaces/).
 
     **Who can do what.** Hooks belong to a Silicon. The Silicon itself and its
@@ -87,6 +90,22 @@ paths:
             application/yaml:
               schema:
                 type: string
+        '408':
+          "$ref": "#/components/responses/RequestTimeout"
+  "/health":
+    get:
+      tags: [System]
+      operationId: health
+      summary: Plain liveness probe
+      security: []
+      responses:
+        '200':
+          description: The process is alive.
+          content:
+            text/plain:
+              schema:
+                type: string
+                const: ok
         '408':
           "$ref": "#/components/responses/RequestTimeout"
   "/healthz":
@@ -172,7 +191,7 @@ paths:
           "$ref": "#/components/responses/RequestTimeout"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
-  "/api/v3/version":
+  "/v1/version":
     get:
       tags: [System]
       operationId: version
@@ -189,7 +208,7 @@ paths:
           "$ref": "#/components/responses/BadRequest"
         '408':
           "$ref": "#/components/responses/RequestTimeout"
-  "/api/v3/auth/accounts":
+  "/v1/auth/accounts":
     get:
       tags: [Sign-in]
       operationId: signInInformation
@@ -204,7 +223,7 @@ paths:
                 "$ref": "#/components/schemas/SignInInformation"
         '408':
           "$ref": "#/components/responses/RequestTimeout"
-  "/api/v3/auth/status":
+  "/v1/auth/status":
     get:
       tags: [Sign-in]
       operationId: authStatus
@@ -274,7 +293,7 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-  "/api/v3/silicons":
+  "/v1/silicons":
     get:
       tags: [Silicons]
       operationId: listSilicons
@@ -293,7 +312,7 @@ paths:
           "$ref": "#/components/responses/Unauthorized"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
-  "/api/v3/silicons/{silicon}/access":
+  "/v1/silicons/{silicon}/access":
     parameters:
     - "$ref": "#/components/parameters/Silicon"
     get:
@@ -318,7 +337,7 @@ paths:
           "$ref": "#/components/responses/Gone"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
-  "/api/v3/silicons/{silicon}/access/{account}":
+  "/v1/silicons/{silicon}/access/{account}":
     parameters:
     - "$ref": "#/components/parameters/Silicon"
     - "$ref": "#/components/parameters/Account"
@@ -379,7 +398,7 @@ paths:
           "$ref": "#/components/responses/Gone"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
-  "/api/v3/silicons/{silicon}/allow-list":
+  "/v1/silicons/{silicon}/allow-list":
     parameters:
     - "$ref": "#/components/parameters/Silicon"
     get:
@@ -403,7 +422,7 @@ paths:
           "$ref": "#/components/responses/Gone"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
-  "/api/v3/silicons/{silicon}/allow-list/{account}":
+  "/v1/silicons/{silicon}/allow-list/{account}":
     parameters:
     - "$ref": "#/components/parameters/Silicon"
     - "$ref": "#/components/parameters/Account"
@@ -449,7 +468,7 @@ paths:
           "$ref": "#/components/responses/Gone"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
-  "/api/v3/silicons/{silicon}/hooks":
+  "/v1/silicons/{silicon}/hooks":
     parameters:
     - "$ref": "#/components/parameters/Silicon"
     get:
@@ -557,7 +576,7 @@ paths:
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
-  "/api/v3/silicons/{silicon}/hooks/accounts":
+  "/v1/silicons/{silicon}/hooks/accounts":
     parameters:
     - "$ref": "#/components/parameters/Silicon"
     post:
@@ -592,7 +611,7 @@ paths:
           "$ref": "#/components/responses/Gone"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
-  "/api/v3/silicons/{silicon}/hooks/{hook_id}":
+  "/v1/silicons/{silicon}/hooks/{hook_id}":
     parameters:
     - "$ref": "#/components/parameters/Silicon"
     - "$ref": "#/components/parameters/HookId"
@@ -678,7 +697,7 @@ paths:
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
-  "/api/v3/silicons/{silicon}/hooks/{hook_id}/restore":
+  "/v1/silicons/{silicon}/hooks/{hook_id}/restore":
     parameters:
     - "$ref": "#/components/parameters/Silicon"
     - "$ref": "#/components/parameters/HookId"
@@ -712,7 +731,7 @@ paths:
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
-  "/api/v3/silicons/{silicon}/hooks/{hook_id}/secret/rotate":
+  "/v1/silicons/{silicon}/hooks/{hook_id}/secret/rotate":
     parameters:
     - "$ref": "#/components/parameters/Silicon"
     - "$ref": "#/components/parameters/HookId"
@@ -746,7 +765,7 @@ paths:
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
-  "/api/v3/silicons/{silicon}/hooks/{hook_id}/endpoint/rotate":
+  "/v1/silicons/{silicon}/hooks/{hook_id}/endpoint/rotate":
     parameters:
     - "$ref": "#/components/parameters/Silicon"
     - "$ref": "#/components/parameters/HookId"
@@ -780,7 +799,7 @@ paths:
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
-  "/api/v3/silicons/{silicon}/hooks/{hook_id}/events":
+  "/v1/silicons/{silicon}/hooks/{hook_id}/events":
     parameters:
     - "$ref": "#/components/parameters/Silicon"
     - "$ref": "#/components/parameters/HookId"
@@ -805,7 +824,7 @@ paths:
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
-  "/api/v3/silicons/{silicon}/hooks/{hook_id}/blocked-requests":
+  "/v1/silicons/{silicon}/hooks/{hook_id}/blocked-requests":
     parameters:
     - "$ref": "#/components/parameters/Silicon"
     - "$ref": "#/components/parameters/HookId"
@@ -830,7 +849,7 @@ paths:
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
-  "/api/v3/silicons/{silicon}/events":
+  "/v1/silicons/{silicon}/events":
     parameters:
     - "$ref": "#/components/parameters/Silicon"
     - "$ref": "#/components/parameters/HistoryHookFilter"
@@ -855,7 +874,7 @@ paths:
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
-  "/api/v3/silicons/{silicon}/events/{event_id}":
+  "/v1/silicons/{silicon}/events/{event_id}":
     parameters:
     - "$ref": "#/components/parameters/Silicon"
     - "$ref": "#/components/parameters/EventId"
@@ -882,7 +901,7 @@ paths:
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
-  "/api/v3/silicons/{silicon}/blocked-requests":
+  "/v1/silicons/{silicon}/blocked-requests":
     parameters:
     - "$ref": "#/components/parameters/Silicon"
     - "$ref": "#/components/parameters/HistoryHookFilter"
@@ -907,7 +926,7 @@ paths:
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
-  "/api/v3/silicons/{silicon}/events/{event_id}/publication":
+  "/v1/silicons/{silicon}/events/{event_id}/publication":
     parameters:
     - "$ref": "#/components/parameters/Silicon"
     - "$ref": "#/components/parameters/EventId"
@@ -936,7 +955,7 @@ paths:
           "$ref": "#/components/responses/UnprocessableEntity"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
-  "/api/v3/delivery":
+  "/v1/delivery":
     get:
       tags: [Delivery]
       operationId: deliveryStatus
@@ -952,7 +971,7 @@ paths:
           "$ref": "#/components/responses/Unauthorized"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
-  "/api/v3/delivery/recipient":
+  "/v1/delivery/recipient":
     post:
       tags: [Delivery]
       operationId: enrolRecipient
@@ -979,7 +998,7 @@ paths:
           "$ref": "#/components/responses/BadGateway"
         '503':
           "$ref": "#/components/responses/ServiceUnavailable"
-  "/api/v3/silicons/{silicon}/delivery/subscription":
+  "/v1/silicons/{silicon}/delivery/subscription":
     parameters:
     - "$ref": "#/components/parameters/Silicon"
     get:
@@ -1858,7 +1877,7 @@ components:
             breaking_changes:
               const: new_major
             sunset_after_idle_days:
-              const: 7
+              type: 'null'
             sunset_requires_deprecation:
               const: true
         compatibility_matrix:
@@ -2051,7 +2070,7 @@ components:
           - string
           - 'null'
           format: date-time
-          description: When the provider last reached out with a verified request.
+          description: Verified activity. Updated at most once a minute without observers. Each event retains its exact time.
         last_blocked_at:
           type:
           - string
@@ -2380,6 +2399,9 @@ components:
               type: string
             message:
               type: string
+            hint:
+              type: string
+              description: Suggested next step. Omitted for provider ingress.
             request_id:
               type: string
             details:

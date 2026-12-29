@@ -33,6 +33,7 @@ pub struct TingRecipient {
 }
 
 /// Redacted delivery failure. Provider bodies and credentials are never retained.
+#[derive(Clone)]
 pub enum TingError {
     /// Locally invalid configuration or prepared request.
     InvalidInput(&'static str),
@@ -300,8 +301,7 @@ impl TingClient {
         &self.origin
     }
 
-    /// Sends a persisted request with an App verification proof, translating the
-    /// retired Ting type on older requests while preserving their producer key.
+    /// Sends a persisted request with an App verification proof.
     ///
     /// # Errors
     /// Rejects invalid payloads before any network I/O, Ting failures, and a
@@ -313,24 +313,77 @@ impl TingClient {
         prepared_body: &[u8],
     ) -> Result<TingAcceptance, TingError> {
         let request = send_request(app_id, prepared_body)?;
-        // Pending sends from before Ting required two-part names retain their
-        // original producer key. Only their type changes on the wire.
-        let updated;
-        let wire_body = if request.event_type.ends_with(LEGACY_EVENT_TYPE_SUFFIX) {
-            let mut value: serde_json::Value = serde_json::from_slice(prepared_body)
-                .map_err(|_| TingError::InvalidInput("invalid_ting_send"))?;
-            value["type"] = format!("{app_id}{EVENT_TYPE_SUFFIX}").into();
-            updated = serde_json::to_vec(&value)
-                .map_err(|_| TingError::InvalidInput("invalid_ting_send"))?;
-            &updated[..]
-        } else {
-            prepared_body
-        };
-        let (status, body) = self.post("/v1/tings", wire_body, proof).await?;
+        let (status, body) = self.post("/v1/tings", prepared_body, proof).await?;
         if !matches!(status, 200 | 202) {
             return Err(TingError::InvalidResponse);
         }
         decode_acceptance(&body, &request.key, request.delivery)
+    }
+
+    pub(crate) async fn send_many(
+        &self,
+        proof: &SecretString,
+        app_id: &str,
+        bodies: &[&[u8]],
+    ) -> Result<Vec<Result<TingAcceptance, TingError>>, TingError> {
+        #[derive(Deserialize)]
+        struct Reply {
+            results: Vec<serde_json::Value>,
+        }
+        if let [body] = bodies {
+            return self
+                .send(proof, app_id, body)
+                .await
+                .map(|answer| vec![Ok(answer)]);
+        }
+        let requests = bodies
+            .iter()
+            .map(|body| send_request(app_id, body))
+            .collect::<Vec<_>>();
+        let mut batch = Vec::from(&b"{\"tings\":["[..]);
+        let mut count = 0;
+        for (body, request) in bodies.iter().zip(&requests) {
+            if request.is_ok() {
+                if count > 0 {
+                    batch.push(b',');
+                }
+                batch.extend_from_slice(body);
+                count += 1;
+            }
+        }
+        let mut results = if count == 0 {
+            Vec::new()
+        } else {
+            batch.extend_from_slice(b"]}");
+            let (status, response) = self.post("/v1/tings/batch", &batch, proof).await?;
+            let reply: Reply =
+                serde_json::from_slice(&response).map_err(|_| TingError::InvalidResponse)?;
+            if status != 200 || reply.results.len() != count {
+                return Err(TingError::InvalidResponse);
+            }
+            reply.results
+        }
+        .into_iter();
+        Ok(requests
+            .into_iter()
+            .map(|request| {
+                let request = request?;
+                let entry = results.next().ok_or(TingError::InvalidResponse)?;
+                let status = entry["status"]
+                    .as_u64()
+                    .and_then(|n| u16::try_from(n).ok())
+                    .ok_or(TingError::InvalidResponse)?;
+                match status {
+                    200 | 202 => decode_acceptance(
+                        entry["ting"].to_string().as_bytes(),
+                        &request.key,
+                        request.delivery,
+                    ),
+                    400..=599 => Err(rejection(status, entry.to_string().as_bytes(), None)),
+                    _ => Err(TingError::InvalidResponse),
+                }
+            })
+            .collect())
     }
 
     /// Registers a recipient for Hook's notifications with a User verification
@@ -497,7 +550,7 @@ fn send_request(app_id: &str, body: &[u8]) -> Result<SendRequest, TingError> {
     }
     let request: SendRequest =
         serde_json::from_slice(body).map_err(|_| TingError::InvalidInput("invalid_ting_send"))?;
-    if !is_hook_event_type(&request.event_type, app_id)
+    if request.event_type.strip_prefix(app_id) != Some(EVENT_TYPE_SUFFIX)
         || !identifier(&request.recipient, 64)
         || !identifier(&request.key, 200)
     {
@@ -532,6 +585,7 @@ fn decode_acceptance(
         || response.key != key
         || response.delivery != delivery
         || !identifier(&response.id, 255)
+        || !response.id.bytes().all(|b| b.is_ascii_graphic())
         || !response.created_at.ends_with('Z')
         || created_at.offset() != time::UtcOffset::UTC
     {
@@ -703,34 +757,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sends_stable_bytes_and_upgrades_only_the_type_on_queued_legacy_sends() -> TestResult {
+    async fn sends_stable_bytes_and_refuses_retired_types() -> TestResult {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/v1/tings"))
             .and(header("authorization", "Bearer sap_fixture-proof"))
             .respond_with(ResponseTemplate::new(202).set_body_json(acceptance("key-fixture")))
-            .expect(4)
+            .expect(2)
             .mount(&server)
             .await;
         let client = TingClient::new(&server.uri(), Duration::from_secs(2))?;
         let body = send_body("key-fixture");
         client.send(&proof(), "hook", &body).await?;
         client.send(&proof(), "hook", &body).await?;
-        let expected: Value = serde_json::from_slice(&body)?;
-        let mut legacy = expected.clone();
+        let mut legacy: Value = serde_json::from_slice(&body)?;
         legacy["type"] = json!("hook.webhook.received");
         let old_body = serde_json::to_vec(&legacy)?;
-        client.send(&proof(), "hook", &old_body).await?;
-        client.send(&proof(), "hook", &old_body).await?;
+        assert!(client.send(&proof(), "hook", &old_body).await.is_err());
         let requests = server.received_requests().await.ok_or("missing requests")?;
-        assert_eq!(requests.len(), 4);
+        assert_eq!(requests.len(), 2);
         assert_eq!(requests[0].body, body);
         assert_eq!(requests[1].body, body);
-        assert_eq!(
-            serde_json::from_slice::<Value>(&requests[2].body)?,
-            expected
-        );
-        assert_eq!(requests[2].body, requests[3].body);
         Ok(())
     }
 

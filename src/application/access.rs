@@ -122,22 +122,8 @@ impl HookApplication {
     /// Returns `401` with the exact reason for a token Hook does not accept
     /// (expired, another app's, signed out, deleted account…), or an
     /// unavailability when the signing keys cannot be fetched.
-    pub async fn authenticate(&self, token: &str) -> Result<Actor, ApplicationError> {
-        let claims = match self.accounts.verify(token).await {
-            Ok(claims) => claims,
-            Err(VerifyFailure::Rejected(rejection)) => {
-                return Err(refused(401, rejection.code, rejection.message));
-            }
-            Err(VerifyFailure::Unavailable(message)) => {
-                // The detail can name private addresses: it goes to the log only.
-                tracing::warn!(error = %message, "Silicon Accounts did not answer");
-                return Err(refused(
-                    503,
-                    "accounts_unavailable",
-                    "Silicon Accounts did not answer, and Hook needs its signing keys to check this access token. Retry shortly.",
-                ));
-            }
-        };
+    pub async fn authenticate(&self, token: &str, live: bool) -> Result<Actor, ApplicationError> {
+        let claims = self.verify_bearer(token).await?;
         let uuid = AccountUuid::new(claims.sub.clone()).map_err(|_| {
             refused(
                 401,
@@ -145,13 +131,11 @@ impl HookApplication {
                 "The access token's subject is not a Silicon Accounts uuid.",
             )
         })?;
-        let retired: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM hook_private.accounts_uuid128_map WHERE old_uuid=$1)",
-        )
-        .bind(uuid.as_str())
-        .fetch_one(self.store.pool())
-        .await
-        .map_err(|e| map_store_error(e.into()))?;
+        let (retired, cached) = self
+            .store
+            .token_account(&uuid)
+            .await
+            .map_err(map_store_error)?;
         if retired {
             return Err(refused(
                 401,
@@ -176,8 +160,22 @@ impl HookApplication {
                     .map(|exp| exp - ACCESS_TOKEN_LIFETIME)
             })
             .unwrap_or(OffsetDateTime::UNIX_EPOCH);
-        self.require_active_token(token).await?;
-        let cached = self.store.account(&uuid).await.map_err(map_store_error)?;
+        let same_second = cached
+            .as_ref()
+            .and_then(|a| a.revoked_before)
+            .is_some_and(|at| issued_at.unix_timestamp() == at.unix_timestamp());
+        if !self
+            .accounts
+            .active(token, uuid.as_str(), live || same_second)
+            .await
+            .map_err(accounts_unavailable)?
+        {
+            return Err(refused(
+                401,
+                "session_ended",
+                "Silicon Accounts says this access token is no longer active (signed out or access removed). Sign in again.",
+            ));
+        }
         let record = match cached {
             Some(record) if record.public_id == id || id.is_none() => record,
             _ => self
@@ -222,20 +220,24 @@ impl HookApplication {
         ))
     }
 
-    /// Confirms that Silicon Accounts still recognizes this bearer as a Hook access token.
-    ///
-    /// # Errors
-    ///
-    /// Returns `401 session_ended` for an inactive token.
-    pub async fn require_active_token(&self, token: &str) -> Result<(), ApplicationError> {
-        match self.accounts.introspect_active(token).await {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(refused(
-                401,
-                "session_ended",
-                "Silicon Accounts says this access token is no longer active (signed out or access removed). Sign in again.",
-            )),
-            Err(error) => Err(accounts_unavailable(error)),
+    async fn verify_bearer(
+        &self,
+        token: &str,
+    ) -> Result<silicon_accounts_client::Claims, ApplicationError> {
+        match self.accounts.verify(token).await {
+            Ok(claims) => Ok(claims),
+            Err(VerifyFailure::Rejected(rejection)) => {
+                Err(refused(401, rejection.code, rejection.message))
+            }
+            Err(VerifyFailure::Unavailable(message)) => {
+                // The detail can name private addresses: it goes to the log only.
+                tracing::warn!(error = %message, "Silicon Accounts did not answer");
+                Err(refused(
+                    503,
+                    "accounts_unavailable",
+                    "Silicon Accounts did not answer, and Hook needs its signing keys to check this access token. Retry shortly.",
+                ))
+            }
         }
     }
 

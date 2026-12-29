@@ -449,6 +449,61 @@ async fn a_silicon_outside_the_circle_receives_access_only_after_allowing_the_sh
 }
 
 #[tokio::test]
+async fn the_sign_out_feed_invalidates_a_remembered_read() -> Result<()> {
+    let Some(api) = TestApi::start().await? else {
+        return Ok(());
+    };
+    let p = people(&api);
+    let path = "/api/v3/delivery";
+    assert_eq!(
+        api.call(Method::GET, path, Some(&p.cos), None).await?.0,
+        StatusCode::OK
+    );
+    api.accounts.deactivate(&p.cos);
+    assert_eq!(
+        api.call(Method::GET, path, Some(&p.cos), None).await?.0,
+        StatusCode::OK
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        while api.accounts.announce_sign_out("SCos1") == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        while api.call(Method::GET, path, Some(&p.cos), None).await?.0 != StatusCode::UNAUTHORIZED {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        anyhow::Ok(())
+    })
+    .await??;
+    Ok(())
+}
+
+#[tokio::test]
+async fn normal_reads_share_a_check_but_key_access_always_checks_live() -> Result<()> {
+    let Some(api) = TestApi::start().await? else {
+        return Ok(());
+    };
+    let p = people(&api);
+    let path = "/api/v3/silicons/si:cos/events";
+    for _ in 0..3 {
+        assert_eq!(
+            api.call(Method::GET, path, Some(&p.cos), None).await?.0,
+            StatusCode::OK
+        );
+    }
+    assert_eq!(api.accounts.introspections(), 1);
+    api.accounts.deactivate(&p.cos);
+    assert_eq!(
+        list_hooks(&api, "si:cos", &p.cos).await?.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        api.call(Method::GET, path, Some(&p.cos), None).await?.0,
+        StatusCode::UNAUTHORIZED
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn reads_and_writes_require_a_live_hook_access_token() -> Result<()> {
     let Some(api) = TestApi::start().await? else {
         return Ok(());
