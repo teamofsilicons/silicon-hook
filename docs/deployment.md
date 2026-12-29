@@ -38,7 +38,7 @@ startup `hook-server serve` reads the webhook settings once and logs either that
 on reaches it, or exactly what is missing (an update, the signing secret, a paused
 subscription, another URL).
 
-## Upgrade to Hook 1.0
+## Upgrading an IAM-era database
 
 1. Back up the PostgreSQL database and the matching encryption keys.
 2. Run the new `hook-server migrate`. Migration `0019` adds the Silicon Accounts identity columns
@@ -49,7 +49,8 @@ subscription, another URL).
    Accounts uuid; `hook_private.identity_links` lists every id Hook holds), review it,
    and run `hook-server link-identities --file mapping.csv --dry-run`, then without
    `--dry-run`. The report lists ids that are still unmatched and hooks without an owner.
-   Running it again with a corrected file is safe.
+   This operator command needs the migrator URL and, for new links, Hook's
+   Accounts settings to verify each account. Running it again with a corrected file is safe.
 5. Set the variables above and deploy the API and worker. Validate `/healthz`, `/readyz`,
    `/api/version` and `/api/contracts`, then provider ingress on an existing hook URL.
 
@@ -71,7 +72,7 @@ the matching CLI, client and web before switching consumers.
 Staging tests and stores the image. On main the shared release workflow promotes
 that image, then the website. Rollback does not reverse migrations.
 
-## Next.js## Next.js console deployment
+## Next.js console deployment
 
 The frontend root is `web/`, Node24 and pnpm10.33.0. Vercel reads `web/vercel.json`;
 the frozen install, typecheck and Next build need no secrets. Runtime values are
@@ -79,10 +80,10 @@ the frozen install, typecheck and Next build need no secrets. Runtime values are
 address). `SILICON_HOOK_BACKEND_URL` and `SILICON_ACCOUNTS_BACKEND_URL` have defaults; see `web/.env.example` and
 [the console guide](../web/README.md). Secrets belong only on the server.
 
-Self-hosting builds `web/Dockerfile` into a non-root Next standalone server on4200.
+Self-hosting builds `web/Dockerfile` into a non-root Next standalone server on 4200.
 Keep HTTPS termination and register the exact production `/auth/callback` at
 Accounts. The previous IAM cookies require a fresh sign-in. Switch the console
-with the matching APIv3 release and retain the preceding Vercel deployment for
+with the matching API v3 release and retain the preceding Vercel deployment for
 rollback. A frontend rollback cannot reverse database identity migrations.
 
 ## Documentation hosting
@@ -109,4 +110,4 @@ Hook records no telemetry.
 
 ## CLI release artifacts
 
-The [release workflow](releases.md) builds the CLI for six targets and packs one Silicon Apps archive per target; an author of the `hook` app uploads the Linux ones to Silicon Apps. Documentation deployment does not produce or publish CLI binaries.
+The [release workflow](releases.md) builds the CLI for six targets and packs one Silicon Apps archive per target; the shared publisher on main uses the files kept on staging. Documentation deployment does not produce or publish CLI binaries.

@@ -164,9 +164,10 @@ HOOK_BIND_ADDR=127.0.0.1:8081 cargo run --bin hook-server worker   # in another 
 ```
 
 `docker compose up --build` runs the same processes, with separate runtime roles
-and the grant manifest applied. Each executable validates only the configuration it owns: in
-production the API secrets reach only the API, and the migrator's database URL
-only `migrate`. [Configuration](docs/configuration.md) and
+and the grant manifest applied. Each command validates its own configuration.
+The normal rollout gives the migrator URL only to `migrate`. The one-time
+`link-identities` command also needs it and verifies new links with Accounts.
+[Configuration](docs/configuration.md) and
 [deployment](docs/deployment.md) list every variable; the privilege manifest and
 the API/worker matrix are in [deploy/postgres/README.md](deploy/postgres/README.md).
 
@@ -221,13 +222,12 @@ Database tests create and drop their own database and runtime roles on the
 server `HOOK_TEST_POSTGRES_URL` names (an administrator URL) and skip, saying
 why, without it. On GitHub they fail instead of skipping.
 
-Every pull request, drafts too, and every commit on `main` runs them:
+Pull requests into `staging`, including drafts, and every staging push run the checks:
 
 - `.github/workflows/rust.yml`: everything above except the documentation website
 - `.github/workflows/backend.yml`: builds the image and runs all backend tests against it
-  (`deploy/pods/test.sh`). On `main` it can also bring the image live, once that is switched on. It is
+  (`deploy/pods/test.sh`). Main promotes the tested image and then the website. It is
   the shared file that `DEPLOYS.md` in `teamofsilicons/silicon-infrastructure` explains
-- `.github/workflows/web.yml`: the web console and the documentation website, only when something they
-  are built from changed
+- `.github/workflows/web.yml`: the web console and the documentation website, without path filters
 
-Releases are built by `.github/workflows/release.yml` ([releases](docs/releases.md)).
+Staging packages are built by `.github/workflows/release.yml` ([releases](docs/releases.md)).

@@ -15,3 +15,6 @@ the schema owner. See [configuration and upgrades](../docs/deployment.md).
 two-copy checks and test a rolling update. Staging stores the tested image;
 main promotes it when releases are enabled. Rollback reuses the previous
 image, so migrations must also work with that image.
+
+The [package manifest](packages.toml) lists the six CLI targets and crate
+order. [Release Hook](../docs/releases.md) explains the staging checks.

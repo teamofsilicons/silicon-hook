@@ -196,7 +196,7 @@ def ensure_database(config):
         result = subprocess.run([str(config.bin_dir / "hook-server"), "migrate"], env=migrate_env, cwd=config.run_dir,
                                 stdout=output, stderr=subprocess.STDOUT)
     if result.returncode != 0:
-        raise Failure(f"hook-migrate failed ({result.returncode}); see {log}")
+        raise Failure(f"hook-server migrate failed ({result.returncode}); see {log}")
     return exists != "1"
 
 
