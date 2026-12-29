@@ -33,6 +33,7 @@ and the server also serves it at `/api/openapi.yaml`.
 5. If delivery is on, the same database transaction also queues a message for Ting.
    Commit wakes `delivery/publisher.rs`. It batches due sends in sequence order
    and retries unconfirmed entries from PostgreSQL, even after a restart.
+   Each batch runs in its own task so a queue scan can't stall confirmation.
 
 **Somebody calls the API** at `/v1/...` or `/api/v3/...`:
 

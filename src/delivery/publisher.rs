@@ -2,7 +2,6 @@
 
 use std::time::Duration;
 
-use futures::{StreamExt as _, stream::FuturesUnordered};
 use time::OffsetDateTime;
 use tokio::{sync::watch, time::Instant};
 
@@ -55,6 +54,7 @@ impl Publisher {
             .await
             .unwrap_or(Err(DeliveryError::Ting(TingError::Transport)));
         let mut accepted = Vec::new();
+        let mut refused = Vec::new();
         for (index, claim) in claims.iter().enumerate() {
             let (reason, delay) = match &result {
                 Ok(entries) => match &entries[index] {
@@ -73,9 +73,15 @@ impl Publisher {
                 ),
                 Err(DeliveryError::Ting(error)) => retry_policy(claim, error),
             };
+            refused.push((claim, reason, delay));
+        }
+        // Acceptances first: a failed write for a refused entry must not make
+        // the accepted ones go out again.
+        self.store.confirm_sends(&accepted).await?;
+        for (claim, reason, delay) in refused {
             self.retry(claim, reason, delay).await?;
         }
-        self.store.confirm_sends(&accepted).await
+        Ok(())
     }
 
     async fn retry(
@@ -155,7 +161,9 @@ pub async fn run(
     readiness: Readiness,
     mut stop: watch::Receiver<Option<Instant>>,
 ) {
-    let mut sends = FuturesUnordered::new();
+    // A scan waiting on PostgreSQL must not stop an in-flight request from
+    // reading Ting's answer and recording it before its timeout.
+    let mut sends = tokio::task::JoinSet::new();
     let mut wake = Instant::now();
     let mut draining = false;
     loop {
@@ -169,7 +177,7 @@ pub async fn run(
                 wake = Instant::now();
                 continue;
             }
-            Some(result) = sends.next(), if !sends.is_empty() => log_error(result),
+            Some(result) = sends.join_next(), if !sends.is_empty() => finished(result),
             () = publisher.store.publications.notified(), if sends.len() < 4 => (),
             () = tokio::time::sleep_until(wake), if sends.len() < 4 => (),
         }
@@ -182,7 +190,8 @@ pub async fn run(
         }
         match publisher.store.claim_ting(100, LEASE).await {
             Ok(claims) if !claims.is_empty() => {
-                sends.push(publisher.publish(claims));
+                let sender = publisher.clone();
+                sends.spawn(async move { sender.publish(claims).await });
                 wake = Instant::now();
             }
             Ok(_) if draining && sends.is_empty() => break,
@@ -206,12 +215,20 @@ pub async fn run(
             }
         }
     }
-    while let Some(result) = sends.next().await {
-        log_error(result);
+    while let Some(result) = sends.join_next().await {
+        finished(result);
     }
 }
 
 const LEASE: Duration = Duration::from_secs(90);
+
+fn finished(result: Result<Result<(), StoreError>, tokio::task::JoinError>) {
+    if let Ok(outcome) = result {
+        log_error(outcome);
+    } else {
+        tracing::warn!("Ting publication interrupted; its lease will expire");
+    }
+}
 
 fn log_error(result: Result<(), StoreError>) {
     if let Err(error) = result {

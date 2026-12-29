@@ -289,11 +289,15 @@ impl PostgresStore {
         // must not skip the front of a stream while the first is claiming it.
         // After an unknown network outcome retry the same keys first. An
         // explicit refusal, in contrast, only delays the refused entry.
+        // Start with the partial outbox index. Keep event lookups keyed
+        // even when statistics still describe an empty queue after a burst.
         let candidates = sqlx::query_scalar::<_, String>(
             "SELECT s.silicon_id FROM hook_private.ting_outbox s
-             JOIN hook.events e ON e.id=s.event_id JOIN hook.hooks h ON h.id=e.hook_id
              WHERE s.accepted_at IS NULL AND s.expires_at > statement_timestamp()
-               AND s.last_error_code IS DISTINCT FROM 'legacy_identity' AND h.deleted_at IS NULL
+               AND s.last_error_code IS DISTINCT FROM 'legacy_identity'
+               AND NOT EXISTS (
+                   SELECT 1 FROM hook.hooks h WHERE h.deleted_at IS NOT NULL
+                   AND h.id=(SELECT hook_id FROM hook.events WHERE id=s.event_id))
              GROUP BY s.silicon_id
              HAVING min(s.next_attempt_at) <= statement_timestamp()
                 AND coalesce(max(s.lease_until), '-infinity') <= statement_timestamp()
@@ -321,7 +325,9 @@ impl PostgresStore {
                  SELECT s.id, e.delivery_sequence, s.silicon_id, s.next_attempt_at,
                         octet_length(s.request_body) + 1 AS bytes
                  FROM hook_private.ting_outbox s
-                 JOIN hook.events e ON e.id=s.event_id JOIN hook.hooks h ON h.id=e.hook_id
+                 JOIN LATERAL (SELECT hook_id, delivery_sequence FROM hook.events
+                               WHERE id=s.event_id LIMIT 1) e ON true
+                 JOIN hook.hooks h ON h.id=e.hook_id
                  WHERE s.silicon_id = ANY($3) AND s.accepted_at IS NULL
                    AND s.expires_at > statement_timestamp() AND h.deleted_at IS NULL
                    AND (s.lease_until IS NULL OR s.lease_until <= statement_timestamp())

@@ -571,14 +571,19 @@ def each_once(expected, limit=60):
     check(waiting == "0", f"{waiting} sends still wait")
 
 
-@point("3. work on a timer happens once: every event reaches Ting exactly once")
+@point("3. every event reaches Ting exactly once in stream order")
 def once(ingress, accepted):
+    before = set(received()["by_key"])
     count = 80
     for number in range(count):
         status, body = call(COPY_1 if number % 2 else COPY_2, "POST", ingress, {"n": number})
         check(status == 200, f"a webhook answered {status}: {body}")
     accepted[0] += count
     each_once(accepted[0])
+    sequence = [item["body"]["data"]["data"]["metadata"]["delivery_sequence"]
+                for item in received()["sends"] if item["key"] not in before and item["for"] == SILICON]
+    check(len(sequence) == count and sequence == list(range(sequence[0], sequence[0] + count)),
+          f"unexpected delivery order: {sequence}")
     return f"{count} webhooks accepted, half by each copy; {accepted[0]} events at Ting, none twice"
 
 
