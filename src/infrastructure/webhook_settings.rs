@@ -30,7 +30,7 @@ pub const REQUIRED_UPDATES: &[(&str, &str)] = &[
 ];
 
 /// What is wrong with Hook's webhook settings as Silicon Accounts returned
-/// them (`GET /apps/{app_id}/webhook`), one sentence each; empty when
+/// them (`GET /v1/apps/{app_id}/webhook`), one sentence each; empty when
 /// nothing is. `expected_url` is this Hook's own `/webhook` URL.
 #[must_use]
 pub fn findings(settings: &Value, expected_url: &str) -> Vec<String> {

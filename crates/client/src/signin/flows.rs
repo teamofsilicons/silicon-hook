@@ -131,7 +131,7 @@ impl SignIn {
         // unreadable answer to an accepted token is reported as a spent token.
         let response = self
             .post_form(
-                &["oauth", "token"],
+                &["v1", "oauth", "token"],
                 &[
                     ("grant_type", SLT_GRANT_TYPE),
                     ("slt", slt),
@@ -187,7 +187,7 @@ impl SignIn {
         };
         let response = self
             .post_form(
-                &["oauth", "revoke"],
+                &["v1", "oauth", "revoke"],
                 &[
                     ("token", token),
                     ("token_type_hint", hint),

@@ -107,12 +107,12 @@ impl StubAccounts {
         Router::new()
             .route("/.well-known/jwks.json", get(jwks))
             .route("/.well-known/openid-configuration", get(openid))
-            .route("/accounts/by-id/{id}", get(lookup_by_id))
-            .route("/accounts/{uuid}", get(lookup))
-            .route("/oauth/introspect", post(introspect))
-            .route("/proofs/app-verification", post(app_verification))
-            .route("/proofs/user-verification", post(user_verification))
-            .route("/proofs/refresh", post(refresh_proof))
+            .route("/v1/accounts/by-id/{id}", get(lookup_by_id))
+            .route("/v1/accounts/{uuid}", get(lookup))
+            .route("/v1/oauth/introspect", post(introspect))
+            .route("/v1/proofs/app-verification", post(app_verification))
+            .route("/v1/proofs/user-verification", post(user_verification))
+            .route("/v1/proofs/refresh", post(refresh_proof))
             .with_state(self.state.clone())
     }
 
@@ -324,7 +324,7 @@ async fn openid(State(state): State<Arc<Mutex<StubState>>>) -> Response {
     Json(json!({
         "issuer": ISSUER,
         "authorization_endpoint": format!("{ISSUER}/authorize"),
-        "token_endpoint": format!("{ISSUER}/oauth/token"),
+        "token_endpoint": format!("{ISSUER}/v1/oauth/token"),
         "jwks_uri": format!("{ISSUER}/.well-known/jwks.json"),
     }))
     .into_response()

@@ -70,12 +70,12 @@ pub(super) fn negotiate_available(
 /// Returns the served major and relative path for a versioned API route.
 #[must_use]
 pub(super) fn split_path(path: &str) -> Option<(&'static str, &str)> {
-    let rest = path.strip_prefix("/api/")?;
-    if let Some(relative) = rest.strip_prefix("v3/") {
-        return Some(("v3", relative));
-    }
-    // Current routes omit the URL version. Keep the negotiated header/protocol version.
-    (!rest.is_empty()).then_some(("v3", rest))
+    SUPPORTED_API_VERSIONS.iter().copied().find_map(|major| {
+        path.strip_prefix("/api/")?
+            .strip_prefix(major)?
+            .strip_prefix('/')
+            .map(|relative| (major, relative))
+    })
 }
 
 /// Reads the client's advertisement, which must occur at most once.
@@ -176,13 +176,13 @@ mod tests {
         assert!(advertised_versions(&headers).is_err());
 
         let mut pinned = HeaderMap::new();
-        assert!(check_pinned(&pinned, "/api/version").is_ok());
+        assert!(check_pinned(&pinned, "/api/v3/version").is_ok());
         pinned.insert("silicon-hook-api-version", HeaderValue::from_static("v3"));
-        assert!(check_pinned(&pinned, "/api/version").is_ok());
+        assert!(check_pinned(&pinned, "/api/v3/version").is_ok());
         assert!(check_pinned(&pinned, "/healthz").is_ok());
         pinned.insert("silicon-hook-api-version", HeaderValue::from_static("v2"));
         assert!(matches!(
-            check_pinned(&pinned, "/api/version"),
+            check_pinned(&pinned, "/api/v3/version"),
             Err(AppError::BadRequest { .. })
         ));
         assert!(check_pinned(&pinned, "/api/version").is_ok());

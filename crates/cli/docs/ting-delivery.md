@@ -19,7 +19,7 @@ event for 14 days, and Silicons read them with `hook events` or the history API.
 With `SILICON_TING_BACKEND_URL` unset, Hook queues nothing (so turning delivery on later
 does not flood Silicons with old events), logs that delivery is off at startup,
 and says so everywhere a client can look: `/readyz` (`delivery.ting: disabled`),
-`GET /api/delivery`, `409 delivery_disabled` from enrolment and
+`GET /api/v3/delivery`, `409 delivery_disabled` from enrolment and
 subscriptions, and `state: delivery_disabled` in publication status.
 
 Before setting `SILICON_TING_BACKEND_URL`, Ting must accept Silicon Accounts proofs from
@@ -66,7 +66,7 @@ request per send.
    reference (event id, `silicon: {uuid, id}`, hook id, original sequence and
    time, and a summary with the provider and receipt time in the hook's IANA time
    zone). Provider bodies and headers stay in Hook.
-4. The receiving app fetches `GET /api/silicons/{silicon uuid}/events/{event id}`
+4. The receiving app fetches `GET /api/v3/silicons/{silicon uuid}/events/{event id}`
    with the recipient's own Hook token. Failed access checks and expired events
    must not become application work.
 5. The app durably accepts and deduplicates the event before acknowledging Ting's
@@ -82,20 +82,20 @@ Hook keeps events 14 days, even if Ting keeps the reference longer.
   the mode. Enrolment reports `required_delivery`; while it is `false`, opt in
   with `ting subscriptions required-delivery {ting_subscription_id} --enabled true`.
 - **Carbons** with `view` (or more) on a Silicon, and its custodian, can subscribe
-  to copies of its future events: `POST /api/silicons/{silicon}/delivery/subscription`
+  to copies of its future events: `POST /api/v3/silicons/{silicon}/delivery/subscription`
   (`hook receiving subscribe`). Copies use ordinary delivery and follow the
   Carbon's notification preferences. Hook checks the Carbon's access again before
   every send, and drops the subscription when access ends (grant revoked,
   custodian changed, Hook's access removed, account deleted). At most 100
   observers per Silicon.
 
-Enrolment (`POST /api/delivery/recipient`, `hook receiving register`) grants
+Enrolment (`POST /api/v3/delivery/recipient`, `hook receiving register`) grants
 Hook's notifications to the caller in Ting. Attaching a destination is done in
 Ting by the receiving app; Hook never stores the receiving URL.
 
 ## Publication status
 
-`GET /api/silicons/{silicon}/events/{event}/publication` reports
+`GET /api/v3/silicons/{silicon}/events/{event}/publication` reports
 `delivery_disabled`, `not_queued`, `pending` (with `last_error_code`),
 `accepted_by_ting`, `accepted_silently` (ordinary send while muted) or
 `not_delivered_legacy`, plus `delivery`, `silent`, attempts and, when available,

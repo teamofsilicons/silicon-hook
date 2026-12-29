@@ -37,8 +37,8 @@ async fn bring_your_own_secret_on_creation_and_replacement_sends_only_the_secret
             "/api/version",
             get(|| async { Json(json!({"service":"silicon-hook", "selected_api_version":"v3"})) }),
         )
-        .route("/api/silicons/si:cos/hooks", post(record))
-        .route("/api/silicons/si:cos/hooks/{id}", patch(record))
+        .route("/api/v3/silicons/si:cos/hooks", post(record))
+        .route("/api/v3/silicons/si:cos/hooks/{id}", patch(record))
         .with_state(calls.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let client =

@@ -71,7 +71,7 @@ fn ting_error(error: &TingError) -> AppError {
     }
 }
 
-/// `GET /api/delivery`: whether Hook delivers through Ting.
+/// `GET /api/v3/delivery`: whether Hook delivers through Ting.
 pub(super) async fn status(
     Extension(state): Extension<ApiState>,
     headers: HeaderMap,
@@ -83,7 +83,7 @@ pub(super) async fn status(
     }))
 }
 
-/// `POST /api/delivery/recipient`: enrol the caller with Ting so it can
+/// `POST /api/v3/delivery/recipient`: enrol the caller with Ting so it can
 /// receive Hook's notifications, with a User verification proof issued from
 /// the caller's own access token.
 pub(super) async fn register_recipient(
@@ -129,7 +129,7 @@ pub(super) struct PublicationStatus {
     recipient_status_error: Option<&'static str>,
 }
 
-/// `GET /api/silicons/{s}/events/{e}/publication`: the Silicon's own send.
+/// `GET /api/v3/silicons/{s}/events/{e}/publication`: the Silicon's own send.
 pub(super) async fn publication_status(
     Extension(state): Extension<ApiState>,
     Path((silicon, event_id)): Path<(String, String)>,
