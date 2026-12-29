@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs api-test.py against today's separate programs (hook-api twice, hook-worker, hook-migrate)
+# Runs api-test.py against hook-server (two copies and a worker)
 # instead of the image, to try the test out:
 #
 #   bash deploy/pods/api-test-today.sh [options of api-test.py]
@@ -59,14 +59,13 @@ HOOK_TRUSTED_PROXY_HOPS="${HOOK_TRUSTED_PROXY_HOPS:-1}"
 HOOK_TING_POLL_MILLISECONDS="${HOOK_TING_POLL_MILLISECONDS:-250}"
 set +a
 
-HOOK_MIGRATOR_DATABASE_URL="postgres://hook_migrator:made-up@127.0.0.1:$port/hook" "$bin/hook-migrate"
-psql hook_migrator hook --set=api_role=silicon_hook_api --set=worker_role=silicon_hook_worker <deploy/postgres/grant-runtime.sql
+HOOK_MIGRATOR_DATABASE_URL="postgres://hook_migrator:made-up@127.0.0.1:$port/hook" "$bin/hook-server" migrate
 
 "$bin/examples/pod_neighbours" >"$logs/neighbours.log" 2>&1 & running+=("$!")
 for copy in "$one" "$two"; do
   HOOK_BIND_ADDR="127.0.0.1:$copy" HOOK_DATABASE_URL="postgres://silicon_hook_api:made-up@127.0.0.1:$port/hook" \
-    "$bin/hook-api" >"$logs/copy-$copy.log" 2>&1 & running+=("$!")
+    "$bin/hook-server" serve >"$logs/copy-$copy.log" 2>&1 & running+=("$!")
 done
-HOOK_DATABASE_URL="postgres://silicon_hook_worker:made-up@127.0.0.1:$port/hook" "$bin/hook-worker" >"$logs/worker.log" 2>&1 & running+=("$!")
+HOOK_DATABASE_URL="postgres://silicon_hook_worker:made-up@127.0.0.1:$port/hook" HOOK_BIND_ADDR=127.0.0.1:0 "$bin/hook-server" worker >"$logs/worker.log" 2>&1 & running+=("$!")
 
 python3 -I deploy/pods/api-test.py --copies "http://127.0.0.1:$one,http://127.0.0.1:$two" --control "http://127.0.0.1:$control" --without-proxies "$@"

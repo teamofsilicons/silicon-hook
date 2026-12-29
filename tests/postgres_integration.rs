@@ -295,7 +295,7 @@ async fn migrations_apply_and_readiness_proves_the_schema_contract() -> Result<(
     assert!(version >= 160_000, "container must run PostgreSQL 16+");
     assert!(matches!(
         database.store.ready().await,
-        Err(StoreError::SchemaNotReady { ref reason }) if reason.contains("hook-migrate")
+        Err(StoreError::SchemaNotReady { ref reason }) if reason.contains("hook-server migrate")
     ));
 
     migrate(pool).await?;

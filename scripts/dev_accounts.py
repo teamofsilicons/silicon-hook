@@ -9,7 +9,7 @@
 
 `start` builds the binaries, creates and migrates the database (with separate
 API and worker roles and the real grant manifest), points Hook's Silicon
-Accounts webhook at the local API, starts hook-api and hook-worker, and proves
+Accounts webhook at the local API, starts the API and worker, and proves
 the webhook works with a signed test ping. Running it again changes nothing
 that is already right. `stop` ends the processes and keeps the data, the
 encryption keys and the webhook secret, so `start` (or `restart`) brings back
@@ -189,15 +189,14 @@ def ensure_database(config):
             psql(config, config.admin_url, f'CREATE ROLE "{role}" LOGIN')
     owner_url = config.database_url(database=config.database)
     migrate_env = clean_env(config)
-    migrate_env["HOOK_MIGRATOR_DATABASE_URL"] = owner_url
+    migrate_env.update(HOOK_MIGRATOR_DATABASE_URL=owner_url, HOOK_API_DATABASE_ROLE=config.api_role,
+                       HOOK_WORKER_DATABASE_ROLE=config.worker_role)
     log = config.logs / "hook-migrate.log"
     with open(log, "w") as output:
-        result = subprocess.run([str(config.bin_dir / "hook-migrate")], env=migrate_env, cwd=config.run_dir,
+        result = subprocess.run([str(config.bin_dir / "hook-server"), "migrate"], env=migrate_env, cwd=config.run_dir,
                                 stdout=output, stderr=subprocess.STDOUT)
     if result.returncode != 0:
         raise Failure(f"hook-migrate failed ({result.returncode}); see {log}")
-    psql(config, owner_url, variables={"api_role": config.api_role, "worker_role": config.worker_role},
-         file=str(REPO / "deploy/postgres/grant-runtime.sql"))
     return exists != "1"
 
 
@@ -393,6 +392,7 @@ def worker_env(config):
     process_env = clean_env(config)
     process_env.update({
         "HOOK_LOG_FILTER": "silicon_hook=info",
+        "HOOK_BIND_ADDR": "127.0.0.1:0",
         "HOOK_DATABASE_URL": config.database_url(config.worker_role, config.database),
         "HOOK_SHUTDOWN_TIMEOUT_SECONDS": "5",
     })
@@ -452,10 +452,10 @@ def start(config, ting=False, refuse_first_proof=False):
         stub = launch(config, "ting-stub", argv, stub_env)
         if not wait_for(f"http://127.0.0.1:{config.ting_port}/healthz", 10, stub):
             raise Failure(f"the Ting stub did not start; see {config.logs / 'ting-stub.log'}")
-    api = launch(config, "hook-api", [str(config.bin_dir / "hook-api")], service_env(config, secrets, ting))
+    api = launch(config, "hook-api", [str(config.bin_dir / "hook-server"), "serve"], service_env(config, secrets, ting))
     if not wait_for(f"{config.api_url}/readyz", 30, api):
         raise Failure(f"hook-api did not become ready; see {config.logs / 'hook-api.log'}")
-    worker = launch(config, "hook-worker", [str(config.bin_dir / "hook-worker")], worker_env(config))
+    worker = launch(config, "hook-worker", [str(config.bin_dir / "hook-server"), "worker"], worker_env(config))
     time.sleep(1)
     if worker.poll() is not None:
         raise Failure(f"hook-worker exited ({worker.returncode}); see {config.logs / 'hook-worker.log'}")

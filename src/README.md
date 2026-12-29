@@ -4,15 +4,14 @@ Last updated: 2026-12-29
 
 ## What this is
 
-The server behind Hook: one Rust crate, `silicon-hook`, that builds five programs.
+The `silicon-hook` crate builds `hook-server`. [Hook as pods](../deploy/pods/README.md) describes the image.
 
-| Program | What it does |
+| Command | What it does |
 | --- | --- |
-| `hook-server` | The one program in the container image: `serve`, `worker` and `migrate` do what the next three programs do. [Hook as pods](../deploy/pods/README.md) explains the differences. |
-| `hook-api` | Receives webhooks, serves the API, and sends accepted events to Ting. |
-| `hook-worker` | Deletes expired records at startup and every ten minutes. |
-| `hook-migrate` | Creates and updates the database tables. `link-identities` links pre-1.0 identities. |
-| `hook-contract` | For operators: shows or changes the state of an API version. |
+| `serve` | Receives webhooks, serves the API and sends accepted events to Ting. |
+| `worker` | Deletes expired records at startup and every ten minutes. |
+| `migrate` | Updates PostgreSQL and grants runtime privileges. |
+| `link-identities` | Verifies and links pre-1.0 identities. |
 
 Companies such as GitHub call the webhook URLs. The `hook` CLI, the web console and other
 people's interfaces call the API. [openapi.yaml](../openapi.yaml) describes every address,
@@ -111,8 +110,7 @@ can be restored for 45 days.
 - A cached ordinary read can work while Accounts is down. A required live check
   answers 503. Receiving webhooks never needs Accounts.
 - `/readyz` fails when a database permission is missing. `hook-server migrate` gives the
-  permissions itself. After the older `hook-migrate`, run
-  [grant-runtime.sql](../deploy/postgres/README.md) again.
+  permissions itself.
 - Hook does not start when an address is set only under its name from before December 2026.
 - Losing `HOOK_ENCRYPTION_KEYS` makes every saved signing secret unreadable.
 - A program works with a database that a newer version has changed. Hook 1.1.4 and older don't,

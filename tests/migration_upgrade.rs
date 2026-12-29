@@ -1,7 +1,7 @@
 //! The upgrade path: a database filled under origin/main's last migration
 //! (0018, Silicon IAM ids) is migrated to the Silicon Accounts schema, keeps
 //! every byte, keeps its provider URLs working, and is linked to Accounts
-//! uuids with `hook-migrate link-identities`.
+//! uuids with `hook-server link-identities`.
 
 mod support;
 
@@ -75,13 +75,13 @@ async fn iam_era_fixture(pool: &PgPool) -> Result<()> {
     Ok(())
 }
 
-/// Runs the real `hook-migrate link-identities` binary against the test database.
+/// Runs the real `hook-server link-identities` binary against the test database.
 async fn link(api: &TestApi, mapping: &str, dry_run: bool) -> Result<(bool, Value, String)> {
     let directory = std::env::temp_dir().join(format!("hook-link-{}", Uuid::now_v7()));
     std::fs::create_dir_all(&directory)?;
     let file: PathBuf = directory.join("mapping.csv");
     std::fs::write(&file, mapping)?;
-    let mut command = Command::new(env!("CARGO_BIN_EXE_hook-migrate"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_hook-server"));
     command
         .current_dir(&directory)
         .env("HOOK_ENVIRONMENT", "development")
@@ -94,7 +94,7 @@ async fn link(api: &TestApi, mapping: &str, dry_run: bool) -> Result<(bool, Valu
     if dry_run {
         command.arg("--dry-run");
     }
-    let output = command.output().await.context("run hook-migrate")?;
+    let output = command.output().await.context("run hook-server")?;
     std::fs::remove_dir_all(&directory)?;
     let report = serde_json::from_slice(&output.stdout).unwrap_or(Value::Null);
     Ok((

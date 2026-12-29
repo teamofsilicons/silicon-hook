@@ -47,7 +47,7 @@ jobs:
       - name: Check that the CLI carries the newest guides
         run: python3 scripts/bundle-cli-docs.py --check
 
-      - name: Test the Silicon Apps packager and the deployment installer
+      - name: Test the Silicon Apps packager
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
 
       - name: Install the Rust that rust-toolchain.toml names

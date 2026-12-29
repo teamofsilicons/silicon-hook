@@ -126,19 +126,13 @@ Blocked addresses receive `403 ip_blocked`; nothing they send is stored.
 
 One Rust modular monolith with independently scalable processes:
 
-- `hook-api` serves management, provider ingress, history, publication status
-  and Hook's Silicon Accounts webhook (`POST /webhook`), and publishes committed
-  records through Ting when delivery is on.
-- `hook-worker` purges 14-day logs, expired 45-day deletions, stale address
-  blocks and expired idempotency records in bounded, fair batches. Hook records
-  no telemetry.
-- `hook-migrate` is the only process that applies PostgreSQL migrations; its
-  `link-identities` command links identities stored before 1.0 to Silicon
-  Accounts uuids.
-- `hook-contract` reports and changes API major lifecycle state.
-- `hook-server` is the one program in the container image. Its commands `serve`,
-  `worker` and `migrate` do the work of the first three, and several copies of it
-  can run at once ([Hook as pods](deploy/pods/README.md)).
+- `hook-server serve` receives provider requests and Accounts events, serves the
+  management API and publishes committed events to Ting.
+- `hook-server worker` purges expired records in bounded batches every ten minutes.
+- `hook-server migrate` applies migrations and runtime grants. The separate
+  `hook-server link-identities` command links pre-1.0 accounts after review.
+
+[Hook as pods](deploy/pods/README.md) explains how copies share PostgreSQL.
 
 Every API call carries a Silicon Accounts access token issued to Hook (audience
 `hook`), verified against Silicon Accounts' published keys and confirmed active
@@ -187,7 +181,7 @@ of the sender.
 one command: it builds, creates and migrates `hook_e2e` (PostgreSQL on 5460, with
 separate API and worker roles and the grant manifest), points Hook's Silicon
 Accounts webhook at `http://127.0.0.1:4201/webhook` and proves it with a signed
-ping, then starts `hook-api` on 4201 and `hook-worker`. `--ting-stub` adds a Ting
+ping, then starts `hook-server serve` on 4201 and `hook-server worker`. `--ting-stub` adds a Ting
 stand-in on 4202 that verifies every proof Hook presents with the receiving app's
 own credentials. `restart` keeps the data, keys and webhook secret; `stop`,
 `status` and `down` (which also drops the database and removes the webhook) do
@@ -200,7 +194,7 @@ tokens: a Carbon signed in like the web manages its Silicon's hooks over the API
 Silicon and a Carbon use the CLI (short-lived token, device flow, refresh, logout),
 access follows custodians and grants, every Silicon Accounts webhook event changes
 what it should (forged and replayed deliveries change nothing), a restart keeps
-sessions working, protected calls fail closed and provider ingress continues during an Accounts outage,
+sessions working, live checks fail closed and provider ingress continues during an Accounts outage,
 Hook's proofs to Ting verify and renew and the Silicon's receiving host hydrates
 what Ting delivers, and the packaged CLI answers the Silicon Apps discovery
 commands. It needs `HOOK_E2E_MINT` and

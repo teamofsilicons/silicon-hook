@@ -3,7 +3,7 @@
 //! Hook stored IAM public ids (`si:cos`, `c:alice`) in its identity columns.
 //! Migration 0019 inventoried them in `hook_private.identity_links`. The
 //! operator reviews a mapping file and applies it with
-//! `hook-migrate link-identities --file mapping.csv [--dry-run]`, which in one
+//! `hook-server link-identities --file mapping.csv [--dry-run]`, which in one
 //! transaction records each link and fills the Accounts uuid columns of the
 //! rows that hold a mapped IAM id. The IAM-era columns are never changed, so
 //! re-running with a corrected file simply overwrites the uuid columns (and an

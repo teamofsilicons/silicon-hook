@@ -3,6 +3,11 @@
 The worker checks retention at startup and every ten minutes by default
 (`HOOK_MAINTENANCE_INTERVAL_SECONDS=600`). Reads enforce expiry independently.
 
+Old configurations may still state these fixed limits. Other values are rejected:
+`HOOK_MAX_INGRESS_BODY_BYTES=1048576`, `HOOK_MAX_MANAGEMENT_BODY_BYTES=65536`,
+`HOOK_IDEMPOTENCY_TTL_SECONDS=86400`, `HOOK_SECRET_REPLAY_TTL_SECONDS=600`,
+`HOOK_DELETION_RETENTION_SECONDS=3888000`, `HOOK_LOG_RETENTION_SECONDS=1209600`.
+
 ## Install the CLI
 
 ```sh

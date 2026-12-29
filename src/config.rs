@@ -68,8 +68,6 @@ pub struct ApiSettings {
     pub accounts: AccountsSettings,
     /// Internal Ting publication endpoint and scheduling bounds.
     pub ting: TingSettings,
-    /// Retention, replay, and idempotency policy.
-    pub policy: PolicySettings,
     /// Variables that are set but no longer read, with what replaced them.
     pub obsolete_variables: Vec<String>,
     /// Whether a setting says what stands in front of Hook, even if it says
@@ -105,8 +103,7 @@ pub struct WorkerProcessSettings {
     pub shutdown: ShutdownSettings,
     /// Runtime PostgreSQL pool settings.
     pub database: DatabaseSettings,
-    /// Where `hook-server worker` answers `/healthz` and `/readyz`. The separate
-    /// `hook-worker` program listens nowhere.
+    /// Where `hook-server worker` answers health checks.
     pub bind_addr: SocketAddr,
     /// Retention maintenance policy.
     pub maintenance: MaintenanceSettings,
@@ -379,22 +376,6 @@ fn origin_string(url: &Url) -> String {
     url.as_str().trim_end_matches('/').to_owned()
 }
 
-/// Security and lifecycle durations enforced by the API process.
-///
-/// Every value is a fixed product contract; configuration may restate it but
-/// cannot change it.
-#[derive(Clone, Debug)]
-pub struct PolicySettings {
-    /// Management idempotency record retention.
-    pub idempotency_ttl: Duration,
-    /// Maximum replay window for a one-time secret response.
-    pub secret_replay_ttl: Duration,
-    /// Soft-deleted hook recovery period.
-    pub deletion_retention: Duration,
-    /// Retention of verified and blocked request logs.
-    pub log_retention: Duration,
-}
-
 /// Retention maintenance policy.
 #[derive(Clone, Debug)]
 pub struct MaintenanceSettings {
@@ -449,7 +430,19 @@ impl ApiSettings {
                 "must name Ting's app, not Hook's own: a proof is always issued for another app",
             ));
         }
-        let policy = PolicySettings::load(source)?;
+        // Older deployments explicitly restate the fixed product limits.
+        for (name, expected) in [
+            ("HOOK_MAX_INGRESS_BODY_BYTES", MAX_INGRESS_BODY_BYTES),
+            ("HOOK_MAX_MANAGEMENT_BODY_BYTES", MAX_MANAGEMENT_BODY_BYTES),
+            ("HOOK_IDEMPOTENCY_TTL_SECONDS", 86_400),
+            ("HOOK_SECRET_REPLAY_TTL_SECONDS", 600),
+            ("HOOK_DELETION_RETENTION_SECONDS", 45 * 86_400),
+            ("HOOK_LOG_RETENTION_SECONDS", 14 * 86_400),
+        ] {
+            if source.parse_or::<usize>(name, &expected.to_string())? != expected {
+                return Err(invalid(name, format!("must be {expected}")));
+            }
+        }
         let obsolete_variables = obsolete_variables(source);
 
         Ok(Self {
@@ -460,7 +453,6 @@ impl ApiSettings {
             crypto,
             accounts,
             ting,
-            policy,
             obsolete_variables,
             proxies_are_named: [TRUSTED_NETWORKS, "HOOK_TRUSTED_PROXY_HOPS"]
                 .into_iter()
@@ -600,18 +592,6 @@ impl ServerSettings {
             return Err(invalid(HOOK_BACKEND, "must be an origin without a path"));
         }
 
-        let max_ingress_body_bytes = source.bounded_usize(
-            "HOOK_MAX_INGRESS_BODY_BYTES",
-            MAX_INGRESS_BODY_BYTES,
-            MAX_INGRESS_BODY_BYTES,
-            MAX_INGRESS_BODY_BYTES,
-        )?;
-        let max_management_body_bytes = source.bounded_usize(
-            "HOOK_MAX_MANAGEMENT_BODY_BYTES",
-            MAX_MANAGEMENT_BODY_BYTES,
-            MAX_MANAGEMENT_BODY_BYTES,
-            MAX_MANAGEMENT_BODY_BYTES,
-        )?;
         let concurrency_limit =
             source.parse_or("HOOK_CONCURRENCY_LIMIT", DEFAULT_CONCURRENCY_LIMIT)?;
         validate_positive_at_most("HOOK_CONCURRENCY_LIMIT", concurrency_limit, 65_536)?;
@@ -625,8 +605,8 @@ impl ServerSettings {
                 1,
                 120,
             )?,
-            max_ingress_body_bytes,
-            max_management_body_bytes,
+            max_ingress_body_bytes: MAX_INGRESS_BODY_BYTES,
+            max_management_body_bytes: MAX_MANAGEMENT_BODY_BYTES,
             concurrency_limit,
             trusted_proxies: TrustedProxies::load(source)?,
         })
@@ -858,38 +838,6 @@ fn obsolete_variables(source: &impl ConfigurationSource) -> Vec<String> {
         .collect()
 }
 
-impl PolicySettings {
-    fn load(source: &impl ConfigurationSource) -> Result<Self, SettingsError> {
-        let idempotency_ttl = source.bounded_duration_seconds(
-            "HOOK_IDEMPOTENCY_TTL_SECONDS",
-            86_400,
-            86_400,
-            86_400,
-        )?;
-        let secret_replay_ttl =
-            source.bounded_duration_seconds("HOOK_SECRET_REPLAY_TTL_SECONDS", 600, 600, 600)?;
-        let deletion_retention = source.bounded_duration_seconds(
-            "HOOK_DELETION_RETENTION_SECONDS",
-            45 * 86_400,
-            45 * 86_400,
-            45 * 86_400,
-        )?;
-        let log_retention = source.bounded_duration_seconds(
-            "HOOK_LOG_RETENTION_SECONDS",
-            14 * 86_400,
-            14 * 86_400,
-            14 * 86_400,
-        )?;
-
-        Ok(Self {
-            idempotency_ttl,
-            secret_replay_ttl,
-            deletion_retention,
-            log_retention,
-        })
-    }
-}
-
 impl MaintenanceSettings {
     fn load(source: &impl ConfigurationSource) -> Result<Self, SettingsError> {
         let batch_size: NonZeroUsize = source.parse_or("HOOK_MAINTENANCE_BATCH_SIZE", "1000")?;
@@ -1009,23 +957,6 @@ trait ConfigurationSource {
             ));
         }
         Ok(Duration::from_secs(seconds))
-    }
-
-    fn bounded_usize(
-        &self,
-        name: &'static str,
-        default: usize,
-        minimum: usize,
-        maximum: usize,
-    ) -> Result<usize, SettingsError> {
-        let value = self.parse_or(name, &default.to_string())?;
-        if !(minimum..=maximum).contains(&value) {
-            return Err(invalid(
-                name,
-                format!("must be between {minimum} and {maximum}"),
-            ));
-        }
-        Ok(value)
     }
 }
 
@@ -1427,7 +1358,7 @@ mod tests {
         );
         assert_eq!(settings.obsolete_variables, Vec::<String>::new());
         assert_eq!(settings.server.trusted_proxies, TrustedProxies::Counted(0));
-        assert_eq!(settings.policy.log_retention.as_secs(), 14 * 86_400);
+        assert_eq!(crate::domain::LOG_RETENTION.whole_seconds(), 14 * 86_400);
         let debug = format!("{settings:?}");
         assert!(!debug.contains("production-secret-value"));
         assert!(!debug.contains("production-webhook-secret"));
@@ -1949,6 +1880,23 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn earlier_explicit_limits_still_start() -> Result<(), SettingsError> {
+        let mut environment = valid_api_environment("production");
+        for (name, value) in [
+            ("HOOK_MAX_INGRESS_BODY_BYTES", "1048576"),
+            ("HOOK_MAX_MANAGEMENT_BODY_BYTES", "65536"),
+            ("HOOK_IDEMPOTENCY_TTL_SECONDS", "86400"),
+            ("HOOK_SECRET_REPLAY_TTL_SECONDS", "600"),
+            ("HOOK_DELETION_RETENTION_SECONDS", "3888000"),
+            ("HOOK_LOG_RETENTION_SECONDS", "1209600"),
+        ] {
+            environment.0.insert(name, value.into());
+        }
+        ApiSettings::load(&environment)?;
+        Ok(())
     }
 
     #[test]

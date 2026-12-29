@@ -12,7 +12,7 @@ of them can stop at any moment. The infrastructure starts them from two files:
 | [../../Dockerfile](../../Dockerfile) | How the image is built. It holds one program, `/server`, and no shell. |
 | [../pod.yaml](../pod.yaml) | What the copies need: programs, settings, secrets, sizes. |
 
-The files here prove that it works. Nothing has been deployed yet.
+These checks exercise the image used by the running pods.
 
 | File | What it does |
 | --- | --- |
@@ -30,11 +30,12 @@ The image has one program with three commands:
 | `/server serve` | The API, and sending accepted events to Ting | api |
 | `/server worker` | Deletes what is past its keeping time | worker |
 | `/server migrate` | Runs once before an update: database changes, then the rights of the two logins above | migrator |
+| `/server link-identities --file mapping.csv --dry-run` | Review the one-time mapping before applying it without `--dry-run` | migrator |
 
 A copy keeps nothing for itself. Everything is in PostgreSQL:
 
-- **Sending to Ting.** A copy reserves one event for three minutes, sends it, and writes down that it
-  arrived. No other copy takes a reserved event. If a copy dies in between, another one sends the
+- **Sending to Ting.** A copy reserves up to 100 sends for 90 seconds, sends them, and writes down
+  each confirmation. No other copy takes a reserved event. If a copy dies in between, another one sends the
   event again with the same key, and Ting recognizes it.
 - **Cleaning up.** One worker at a time holds a lock on its database connection. If it dies, the
   database ends the connection and the lock is free again.
@@ -44,7 +45,7 @@ A copy keeps nothing for itself. Everything is in PostgreSQL:
 - **Proofs for Ting.** Each copy gets its own from Accounts. They don't end each other.
 
 In memory there are only copies of things kept elsewhere: Accounts' public keys, the proof for Ting,
-and sign-ins that Accounts has already called ended.
+and recent sign-in checks. Each copy listens for sign-outs.
 
 ### The three database logins
 
@@ -92,7 +93,7 @@ It needs Docker, `python3` and `openssl`. It starts PostgreSQL 18, made-up stand
 Ting (`examples/pod_neighbours.rs`) and the copies, each with a read-only disk, 256 MB of memory and only
 the settings that `pod.yaml` names. It prints one line for each check and removes everything at the end.
 It ends with 0 only if every check ran and passed. One check kills both copies in the middle of a send and
-waits three minutes until the send is free again. Every pull request runs it on GitHub.
+waits for the 90-second lease to expire. Every pull request runs it on GitHub.
 
 `GET /api/version` names the commit that was given to the build. In a pull request that is GitHub's test
 merge, on `main` the real commit. Without the argument it says `unknown`.
