@@ -2051,7 +2051,7 @@ components:
           - string
           - 'null'
           format: date-time
-          description: When the provider last reached out with a verified request.
+          description: Verified activity. Updated at most once a minute without observers. Each event retains its exact time.
         last_blocked_at:
           type:
           - string

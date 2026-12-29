@@ -175,8 +175,9 @@ Until it is stored, deliveries are withheld as unverified. Requires
 
 Lists a Silicon's hooks. Each item has `id`, `silicon: {uuid, id}`, `name`,
 `endpoint_url`, `endpoint_key`, `status`, the signature policy without secret
-material, `created_by: {uuid, kind, id}`, `last_received_at` (the last verified
-request), `last_blocked_at` and lifecycle timestamps. `include_deleted=true` adds
+material, `created_by: {uuid, kind, id}`, `last_received_at` (verified activity,
+updated at most once a minute for hooks without observers), `last_blocked_at`
+and lifecycle timestamps. `include_deleted=true` adds
 hooks inside their 45-day recovery window. A Silicon can keep at most 1,000 hooks
 including recoverable deleted ones.
 

@@ -113,6 +113,35 @@ fn batch(state: &State<Calls>, headers: &HeaderMap, Json(batch): Json<Value>) ->
 }
 
 #[tokio::test]
+async fn a_failed_enqueue_rolls_back_the_event_and_its_number() -> Result<()> {
+    let ting = StubTing::start().await?;
+    let Some(api) = TestApi::start_with_ting(Some(&ting.url)).await? else {
+        return Ok(());
+    };
+    let (cos, _, _) = setup(&api);
+    let endpoint = open_hook(&api, &cos).await?;
+    sqlx::query("ALTER TABLE hook_private.ting_outbox ADD CONSTRAINT unavailable CHECK (false)")
+        .execute(api.owner.pool())
+        .await?;
+    assert!(
+        api.deliver(&endpoint, &[], b"{}")
+            .await?
+            .0
+            .is_server_error()
+    );
+    sqlx::query("ALTER TABLE hook_private.ting_outbox DROP CONSTRAINT unavailable")
+        .execute(api.owner.pool())
+        .await?;
+    assert_eq!(api.deliver(&endpoint, &[], b"{}").await?.0, StatusCode::OK);
+    let numbers: Vec<i64> = sqlx::query_scalar("SELECT delivery_sequence FROM hook.events")
+        .fetch_all(api.owner.pool())
+        .await?;
+    assert_eq!(numbers, vec![1]);
+    assert_eq!(queued(&api).await?.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
 async fn commit_wakes_the_publisher_and_only_a_refused_entry_waits() -> Result<()> {
     let ting = StubTing::start().await?;
     let Some(api) = TestApi::start_with_ting(Some(&ting.url)).await? else {

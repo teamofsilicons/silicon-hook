@@ -24,10 +24,12 @@ and the server also serves it at `/api/openapi.yaml`.
 
 1. `api/routes.rs` sends it to `receive` in `api/handlers.rs`, which works out the sender's
    IP address (`api/extractors.rs`).
-2. `application/ingress.rs` finds the hook by its key and refuses senders that are blocked.
+2. `application/ingress.rs` looks up the hook, sender block and observers together.
 3. `domain/signature/` rebuilds the bytes the company signed and checks the signature, unless
    the hook accepts unsigned requests.
-4. A good request is saved in `hook.events`. A bad one goes to `hook.blocked_requests`, and
+4. One statement assigns a number, saves a good request in `hook.events` and queues delivery.
+   With observers, a transaction also checks each observer's access.
+   A bad request goes to `hook.blocked_requests`, and
    its sender gets a strike. Twenty strikes on one hook block that sender for a day.
 5. If delivery is on, the same database transaction also queues a message for Ting.
    Commit wakes `delivery/publisher.rs`. It batches due sends in sequence order

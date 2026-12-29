@@ -1,7 +1,7 @@
 //! Verified and blocked request logs with keyset history.
 
 use futures::TryStreamExt as _;
-use sqlx::{PgPool, Postgres, postgres::PgArguments, query::QueryAs};
+use sqlx::{PgPool, Postgres, Row as _, postgres::PgArguments, query::QueryAs};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -29,6 +29,112 @@ impl PostgresStore {
     /// Returns [`StoreError::NotFound`] when the hook is no longer active or a
     /// PostgreSQL failure.
     pub async fn accept_event(&self, command: AcceptEvent) -> Result<EventRecord, StoreError> {
+        let event = if command.observed && command.delivery.is_some() {
+            self.accept_with_observers(command).await?
+        } else if let Some(event) = self.append_event(&command).await? {
+            event
+        } else {
+            // The first observer subscribed between routing and saving.
+            self.accept_with_observers(command).await?
+        };
+        self.publications.notify_one();
+        Ok(event)
+    }
+
+    async fn append_event(&self, command: &AcceptEvent) -> Result<Option<EventRecord>, StoreError> {
+        let hook = &command.hook;
+        // The stream position is filled in by the same statement in both
+        // the event and its immutable reference. No provisional number leaves here.
+        let event = EventRecord::accept(
+            command.event_id,
+            hook,
+            command.request.clone(),
+            DeliverySequence::new(1).map_err(|e| StoreError::corrupt("event", e))?,
+        );
+        let body = if let (Some(delivery), Some(uuid)) = (&command.delivery, event.silicon_uuid()) {
+            let silicon = crate::delivery::ReferencedSilicon {
+                uuid: uuid.as_str().to_owned(),
+                id: command.public_id.clone(),
+            };
+            let recipient = crate::infrastructure::ting::TingRecipient {
+                uuid: silicon.uuid.clone(),
+                id: silicon.id.clone(),
+            };
+            let bytes = crate::delivery::prepare_event(
+                &delivery.app_id,
+                &event,
+                &silicon,
+                &recipient,
+                crate::infrastructure::ting::TingDeliveryMode::Required,
+            )
+            .map_err(|e| StoreError::corrupt("ting_outbox", e))?;
+            Some(
+                serde_json::from_slice::<serde_json::Value>(&bytes)
+                    .map_err(|e| StoreError::corrupt("ting_outbox", e))?,
+            )
+        } else {
+            None
+        };
+        // Match the previous server's lock order: hook before stream counter.
+        // Every write depends on the locked, still-active hook.
+        let row = bind_capture(sqlx::query(concat!(
+            "WITH audience AS MATERIALIZED (
+                SELECT $5::jsonb IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM hook_private.observer_subscriptions WHERE silicon_uuid=$15
+                ) AS observed
+            ), active AS MATERIALIZED (
+                SELECT id, org_id, silicon_id, silicon_uuid, last_received_at FROM hook.hooks
+                WHERE id=$2 AND disabled_at IS NULL AND deleted_at IS NULL AND endpoint_key=$16
+                  AND silicon_uuid IS NOT DISTINCT FROM $15 AND signature_required=$17
+                  AND secret_nonce IS NOT DISTINCT FROM $18
+                  AND NOT (SELECT observed FROM audience)
+                FOR NO KEY UPDATE
+            ), touch AS (
+                UPDATE hook.hooks h SET last_received_at=$14, updated_at=greatest(h.updated_at,$14)
+                FROM active a WHERE h.id=a.id AND
+                  (a.last_received_at IS NULL OR a.last_received_at <= $14 - interval '1 minute')
+            ), position AS (
+                INSERT INTO hook_private.delivery_sequences (silicon_id, last_sequence)
+                SELECT silicon_id, 1 FROM active
+                ON CONFLICT (environment_id, silicon_id) DO UPDATE
+                SET last_sequence=hook_private.delivery_sequences.last_sequence+1
+                RETURNING last_sequence
+            ), saved AS (
+                INSERT INTO hook.events (id, hook_id, org_id, silicon_id, silicon_uuid, provider,
+                    summary, delivery_sequence, ", capture_columns!(), ", expires_at)
+                SELECT $1, a.id, a.org_id, a.silicon_id, a.silicon_uuid, $3, $4, p.last_sequence,
+                    $6,$7,$8,$9,$10,$11,$12,$13,$14,$14 + interval '14 days'
+                FROM active a CROSS JOIN position p
+                RETURNING id, org_id, silicon_id, silicon_uuid, delivery_sequence, expires_at
+            ), queued AS (
+                INSERT INTO hook_private.ting_outbox
+                    (id,event_id,org_id,silicon_id,recipient_id,idempotency_key,request_body,expires_at)
+                SELECT $19,id,org_id,silicon_id,silicon_uuid,$5->>'key',
+                    convert_to(jsonb_set($5,'{data,data,metadata,delivery_sequence}',
+                        to_jsonb(delivery_sequence))::text,'UTF8'),expires_at
+                FROM saved WHERE $5 IS NOT NULL
+            ) SELECT observed, (SELECT delivery_sequence FROM saved) AS sequence FROM audience"
+        ))
+            .bind(event.id().as_uuid()).bind(hook.id().as_uuid())
+            .bind(event.provider().as_str()).bind(event.summary()).bind(body),
+            &command.request)
+            .bind(hook.silicon_uuid().map(crate::domain::AccountUuid::as_str))
+            .bind(hook.endpoint_key().as_str()).bind(hook.signing().required)
+            .bind(hook.encrypted_signing_secret().map(|s| s.nonce().as_slice()))
+            .bind(Uuid::now_v7())
+            .fetch_one(&self.pool).await?;
+        if row.try_get::<bool, _>("observed")? {
+            return Ok(None);
+        }
+        let sequence = row
+            .try_get::<Option<i64>, _>("sequence")?
+            .ok_or(StoreError::NotFound { entity: "hook" })?;
+        Ok(Some(event.with_sequence(
+            DeliverySequence::new(sequence).map_err(|e| StoreError::corrupt("event", e))?,
+        )))
+    }
+
+    async fn accept_with_observers(&self, command: AcceptEvent) -> Result<EventRecord, StoreError> {
         let received_at = command.request.received_at();
         let mut transaction = self.pool.begin().await?;
         let still_active = sqlx::query(
@@ -93,9 +199,6 @@ impl PostgresStore {
             .await?;
         }
         transaction.commit().await?;
-        if command.delivery.is_some() {
-            self.publications.notify_one();
-        }
         Ok(event)
     }
 

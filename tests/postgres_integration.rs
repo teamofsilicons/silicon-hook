@@ -1200,6 +1200,48 @@ async fn store_secret(
 }
 
 #[tokio::test]
+async fn concurrent_receipts_share_a_dense_stream_and_coalesce_activity() -> Result<()> {
+    let Some(database) = TestDatabase::start().await? else {
+        return Ok(());
+    };
+    let identity = FixtureIdentity::new()?;
+    let application = application(database.store.clone(), datetime!(2026-09-02 10:00 UTC))?;
+    let created = create_hook(
+        &application,
+        &identity,
+        "Stream",
+        SigningPatch {
+            required: Some(false),
+            ..SigningPatch::default()
+        },
+        "create-stream-0001",
+    )
+    .await?;
+    let key = created.hook.endpoint_key();
+    let first = receive(&application, &identity, key, vec![], b"{}", PROVIDER_IP).await?;
+    let ReceiveOutcome::Accepted(first) = first else {
+        bail!("expected acceptance")
+    };
+    let calls = (0..64).map(|_| receive(&application, &identity, key, vec![], b"{}", PROVIDER_IP));
+    let mut positions = Vec::new();
+    for outcome in futures::future::join_all(calls).await {
+        let ReceiveOutcome::Accepted(event) = outcome? else {
+            bail!("expected acceptance")
+        };
+        positions.push(event.delivery_sequence().get());
+    }
+    positions.sort_unstable();
+    assert_eq!(positions, (2..=65).collect::<Vec<_>>());
+    let saved: time::OffsetDateTime =
+        sqlx::query_scalar("SELECT last_received_at FROM hook.hooks WHERE id=$1")
+            .bind(created.hook.id().as_uuid())
+            .fetch_one(database.store.pool())
+            .await?;
+    assert_eq!(saved, first.received_at());
+    Ok(())
+}
+
+#[tokio::test]
 async fn concurrent_disable_wins_before_event_acceptance_commits() -> Result<()> {
     let Some(database) = TestDatabase::start().await? else {
         return Ok(());
