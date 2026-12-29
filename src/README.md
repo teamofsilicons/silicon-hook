@@ -35,7 +35,7 @@ and the server also serves it at `/api/openapi.yaml`.
    Commit wakes `delivery/publisher.rs`. It batches due sends in sequence order
    and retries unconfirmed entries from PostgreSQL, even after a restart.
 
-**Somebody calls the API** at `/api/v3/...`:
+**Somebody calls the API** at `/v1/...` or `/api/v3/...`:
 
 1. `api/auth.rs` reads the access token. `infrastructure/accounts.rs` checks its signature
    and uses Accounts' `TokenChecker` to hear sign-outs. Changes, keys, access
@@ -48,7 +48,7 @@ and the server also serves it at `/api/openapi.yaml`.
 **Silicon Accounts reports a change** at `/webhook`: `application/accounts_events.rs` applies
 new ids, new custodians, sign-outs and deleted accounts.
 
-Other addresses: `/healthz` (running), `/readyz` (database, permissions and delivery),
+Other addresses: `/health` (plain `ok`), `/healthz` (running), `/readyz` (database, permissions and delivery),
 `/api/version` and `/api/contracts` (API versions, fixed by the build).
 
 **Several copies run at once** and share only the database. Each event is sent by one copy, one

@@ -102,6 +102,8 @@ struct ErrorEnvelope {
 struct PublicError {
     code: Cow<'static, str>,
     message: Cow<'static, str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hint: Option<&'static str>,
     request_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     details: Option<String>,
@@ -293,6 +295,7 @@ impl IntoResponse for AppError {
             status,
             Json(ErrorEnvelope {
                 error: PublicError {
+                    hint: (!crate::request_context::provider()).then(|| hint(status)),
                     code,
                     message,
                     request_id: request_id(),
@@ -317,6 +320,26 @@ impl IntoResponse for AppError {
     }
 }
 
+fn hint(status: StatusCode) -> &'static str {
+    match status {
+        StatusCode::UNAUTHORIZED => "Refresh the access token or sign in to Hook again.",
+        StatusCode::FORBIDDEN => "Ask the Silicon or its custodian to check your access.",
+        StatusCode::NOT_FOUND => "Check the path and the account or resource identifier.",
+        StatusCode::GONE => "Check the current endpoint and API version.",
+        StatusCode::CONFLICT => "Read the current state before trying the change again.",
+        StatusCode::PAYLOAD_TOO_LARGE => "Reduce the request size and try again.",
+        StatusCode::TOO_MANY_REQUESTS => "Wait for the Retry-After interval before trying again.",
+        StatusCode::METHOD_NOT_ALLOWED => "Check the HTTP method in the API guide.",
+        StatusCode::REQUEST_TIMEOUT | StatusCode::GATEWAY_TIMEOUT => {
+            "Retry with the same idempotency key."
+        }
+        s if s.is_server_error() => {
+            "Retry shortly with the same idempotency key. Keep the request id if the error persists."
+        }
+        _ => "Check the request fields and headers against the API guide.",
+    }
+}
+
 fn request_id() -> String {
     crate::request_context::current_request_id().unwrap_or_else(|| "unavailable".to_owned())
 }
@@ -337,7 +360,7 @@ mod tests {
 
     #[tokio::test]
     async fn error_envelope_nests_the_request_id() -> Result<(), Box<dyn std::error::Error>> {
-        let response = crate::request_context::scope("req_01".to_owned(), async {
+        let response = crate::request_context::scope("req_01".to_owned(), false, async {
             AppError::NotFound.into_response()
         })
         .await;

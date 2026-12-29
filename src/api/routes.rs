@@ -27,6 +27,7 @@ const INGRESS_ALIASES: &[&str] = &["/api/v1", "/api/v2"];
 
 pub(super) fn router(state: ApiState, settings: &ServerSettings) -> Router {
     let system = Router::new()
+        .route("/health", get(|| async { "ok" }))
         .route("/healthz", get(handlers::liveness))
         .route("/readyz", get(handlers::readiness))
         .route("/api/version", get(handlers::negotiate_api_version))
@@ -74,7 +75,7 @@ pub(super) fn router(state: ApiState, settings: &ServerSettings) -> Router {
         .max(settings.max_ingress_body_bytes)
         .max(settings.max_management_body_bytes);
     let places = Arc::new(Places::new(settings.concurrency_limit, largest_body));
-    system
+    let routes = system
         .merge(versioned_router("/api/v3", settings))
         .merge(webhook)
         .merge(ingress)
@@ -105,7 +106,30 @@ pub(super) fn router(state: ApiState, settings: &ServerSettings) -> Router {
         .layer(axum_middleware::from_fn_with_state(
             middleware::interface_cors(),
             middleware::apply_interface_cors,
-        ))
+        ));
+    // Rewrite before matching so both names share routing, limits, CORS,
+    // version pins and cache policy. No provider path has this prefix.
+    Router::new().fallback_service(
+        tower::ServiceBuilder::new()
+            .map_request(management_alias)
+            .service(routes),
+    )
+}
+
+fn management_alias(mut request: axum::extract::Request) -> axum::extract::Request {
+    if let Some(rest) = request
+        .uri()
+        .path_and_query()
+        .and_then(|value| value.as_str().strip_prefix("/v1/"))
+        && let Ok(path) = format!("/api/v3/{rest}").parse()
+    {
+        let mut parts = request.uri().clone().into_parts();
+        parts.path_and_query = Some(path);
+        if let Ok(uri) = http::Uri::from_parts(parts) {
+            *request.uri_mut() = uri;
+        }
+    }
+    request
 }
 
 /// API v1 and v2 signed in with Silicon IAM; they end with Hook 1.0.
@@ -340,6 +364,68 @@ mod tests {
             request = request.header("authorization", format!("Bearer {token}"));
         }
         request.body(Body::empty())
+    }
+
+    #[tokio::test]
+    async fn every_documented_operation_answers_on_both_prefixes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let Some(api) = test_api().await? else {
+            return Ok(());
+        };
+        let mut relative = None;
+        let mut checked = 0;
+        for line in include_str!("../../openapi.yaml").lines() {
+            if line.starts_with("  \"/") {
+                relative = line
+                    .trim()
+                    .trim_matches(['"', ':'])
+                    .strip_prefix("/v1/")
+                    .or_else(|| {
+                        line.trim()
+                            .trim_matches(['"', ':'])
+                            .strip_prefix("/api/v3/")
+                    });
+            }
+            let Some(path) = relative else { continue };
+            let Some(method) = line
+                .strip_prefix("    ")
+                .and_then(|s| s.strip_suffix(':'))
+                .filter(|m| matches!(*m, "get" | "post" | "put" | "delete" | "patch"))
+            else {
+                continue;
+            };
+            let path = path
+                .replace("{silicon}", "si:cos")
+                .replace("{account}", "c:alice")
+                .replace("{hook_id}", "01900000-0000-7000-8000-000000000001")
+                .replace("{event_id}", "01900000-0000-7000-8000-000000000002");
+            let request = |prefix: &str| {
+                Request::builder()
+                    .method(method.to_uppercase().as_str())
+                    .uri(format!("/{prefix}/{path}"))
+                    .header("x-request-id", "alias-test")
+                    .body(Body::empty())
+            };
+            let (status, _, body) = call(&api, request("api/v3")?).await?;
+            let (alias, _, answer) = call(&api, request("v1")?).await?;
+            assert_eq!((alias, &answer), (status, &body), "{method} {path}");
+            assert!(!matches!(
+                status,
+                StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
+            ));
+            if status.is_client_error() {
+                assert!(
+                    body["error"]["hint"]
+                        .as_str()
+                        .is_some_and(|hint| !hint.is_empty())
+                );
+            }
+            checked += 1;
+        }
+        assert!(checked >= 30, "checked {checked} operations");
+        let health = api.router.oneshot(get("/health", None)?).await?;
+        assert_eq!(to_bytes(health.into_body(), 1024).await?.as_ref(), b"ok");
+        Ok(())
     }
 
     #[tokio::test]

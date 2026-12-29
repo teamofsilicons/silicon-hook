@@ -56,6 +56,8 @@ contract change.
 
 ## Versions in this build
 
+`/v1/` and `/api/v3/` serve the same v3 contract. `/api/v1/` is a different, retired API. Provider URLs continue to work.
+
 `GET /api/contracts` lists v3 as active and the old IAM majors v1 and v2
 as retired. This is part of the server build. A quiet week never retires a
 version. The idle deadline and timestamps are null. Hook no longer counts

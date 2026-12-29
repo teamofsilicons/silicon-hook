@@ -158,6 +158,7 @@ class Contract:
 
     def find(self, method, path):
         path = re.sub(r"^/api/v[12](?=/silicon/)", "", path.split("?")[0])
+        path = re.sub(r"^/api/v3/", "/v1/", path)
         found = [(op["path"].count("{"), name) for name, op in self.operations.items()
                  if op["pattern"].fullmatch(path) and (op["method"] == method or name == "receiveWebhook")]
         return min(found)[1] if found else None
@@ -517,6 +518,8 @@ def system(t):
     with open(t.contract.path, encoding="utf-8") as file:
         text = file.read()
     t.check("every copy serves this openapi.yaml", all(answer.raw.decode() == text for answer in served))
+    for answer in t.everywhere("plain health", "GET", "/health"):
+        t.check("plain ok", answer.raw == b"ok", answer)
     t.everywhere("alive", "GET", "/healthz")
     for answer in t.everywhere("ready", "GET", "/readyz"):
         t.check("ready, with Ting on", answer.json == {"status": "ready", "delivery": {"ting": "enabled"}}, answer)

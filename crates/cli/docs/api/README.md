@@ -10,7 +10,7 @@ contract is [`openapi.yaml`](../../openapi.yaml). For a standalone frontend, sta
 Management, history and delivery operations use:
 
 ```text
-https://backend.hook.teamofsilicons.com/api/v3
+https://backend.hook.teamofsilicons.com/v1
 ```
 
 Each hook a Silicon creates has a public endpoint:
@@ -47,7 +47,9 @@ Hook answers with the highest shared major in the body (`service`,
 under `/api/v1/silicon/...` and `/api/v2/silicon/...` keeps working.
 [Contracts](../contracts.md) describes the lifecycle policy.
 
-Unprefixed paths below are relative to `/api/v3`.
+Unprefixed paths below are relative to `/v1`. The same operations also answer
+at `/api/v3` for installed clients. Both serve the v3 contract and accept the
+same v3 pin. `GET /health` returns plain `ok`. `GET /healthz` retains its JSON answer.
 
 ### Authentication
 
@@ -105,13 +107,14 @@ activation express a desired state and need no key.
 
 ### Errors
 
-Errors use one envelope with the request correlation id:
+API errors include a next step and the request id. Provider replies omit the hint:
 
 ```json
 {
   "error": {
     "code": "invalid_signature",
     "message": "The request contains invalid data.",
+    "hint": "Check the request fields and headers against the API guide.",
     "request_id": "0198...",
     "details": "unknown function md5 at byte 0"
   }

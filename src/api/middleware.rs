@@ -62,7 +62,12 @@ pub(super) async fn apply_interface_cors(
     if path.starts_with("/api/v3/")
         || matches!(
             path,
-            "/api/version" | "/api/contracts" | "/api/openapi.yaml" | "/healthz" | "/readyz"
+            "/api/version"
+                | "/api/contracts"
+                | "/api/openapi.yaml"
+                | "/health"
+                | "/healthz"
+                | "/readyz"
         )
     {
         return cors
@@ -100,9 +105,10 @@ pub(super) async fn request_scope(mut request: Request, next: Next) -> Response 
     );
 
     let future = async move { normalize_error_response(next.run(request).await) };
-    let mut response = request_context::scope(request_id.clone(), future)
-        .instrument(span.clone())
-        .await;
+    let mut response =
+        request_context::scope(request_id.clone(), route.contains("/silicon/"), future)
+            .instrument(span.clone())
+            .await;
     span.record("status", response.status().as_u16());
     let latency_ms = u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
     span.record("latency_ms", latency_ms);
@@ -188,7 +194,7 @@ pub(super) async fn close_connections_while_stopping(
 }
 
 pub(super) fn is_health_path(path: &str) -> bool {
-    matches!(path, "/healthz" | "/readyz")
+    matches!(path, "/health" | "/healthz" | "/readyz")
 }
 
 pub(super) async fn enforce_timeout(
