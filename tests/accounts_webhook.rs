@@ -27,7 +27,7 @@ async fn open_hook(api: &TestApi) -> Result<String> {
     let (status, hook) = api
         .call(
             Method::POST,
-            "/api/silicons/si:cos/hooks",
+            "/api/v3/silicons/si:cos/hooks",
             Some(&cos),
             Some(&json!({"name": "Open", "signature": {"required": false}})),
         )
@@ -37,12 +37,12 @@ async fn open_hook(api: &TestApi) -> Result<String> {
 }
 
 async fn status_of(api: &TestApi, token: &str) -> Result<(StatusCode, Value)> {
-    api.call(Method::GET, "/api/auth/status", Some(token), None)
+    api.call(Method::GET, "/api/v3/auth/status", Some(token), None)
         .await
 }
 
 async fn hooks_as(api: &TestApi, silicon: &str, token: &str) -> Result<StatusCode> {
-    let path = format!("/api/silicons/{silicon}/hooks");
+    let path = format!("/api/v3/silicons/{silicon}/hooks");
     Ok(api.call(Method::GET, &path, Some(token), None).await?.0)
 }
 
@@ -162,7 +162,7 @@ async fn provider_urls_keep_working_after_the_silicon_changes_its_id() -> Result
     let (status, listed) = api
         .call(
             Method::GET,
-            "/api/silicons/si:cosmo/hooks",
+            "/api/v3/silicons/si:cosmo/hooks",
             Some(&cos),
             None,
         )
@@ -175,7 +175,7 @@ async fn provider_urls_keep_working_after_the_silicon_changes_its_id() -> Result
     let (_, events) = api
         .call(
             Method::GET,
-            "/api/silicons/si:cosmo/events",
+            "/api/v3/silicons/si:cosmo/events",
             Some(&cos),
             None,
         )
@@ -398,7 +398,7 @@ async fn deleting_an_account_retires_its_hooks_tokens_and_grants() -> Result<()>
         let (status, body) = api
             .call(
                 Method::PUT,
-                &format!("/api/silicons/{silicon}/access/c:bob"),
+                &format!("/api/v3/silicons/{silicon}/access/c:bob"),
                 Some(&alice),
                 Some(&json!({"level": "view"})),
             )
@@ -432,7 +432,7 @@ async fn deleting_an_account_retires_its_hooks_tokens_and_grants() -> Result<()>
     let (status, body) = api
         .call(
             Method::GET,
-            "/api/silicons/SCos1/hooks",
+            "/api/v3/silicons/SCos1/hooks",
             Some(&alice),
             None,
         )

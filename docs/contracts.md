@@ -7,7 +7,7 @@
 2. Check that the answer names `service: silicon-hook` and the
    `selected_api_version` you implement.
 3. Pin every versioned call to its route major:
-   `Silicon-Hook-API-Version: v3` on `/api/...`.
+   `Silicon-Hook-API-Version: v3` on `/api/v3/...`.
 
 The highest shared, non-sunset major wins. Hook 1.0 implements v3 only.
 Unsupported majors return `406 api_version_unsupported`; a pin that disagrees with

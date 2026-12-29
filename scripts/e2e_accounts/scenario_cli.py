@@ -138,7 +138,7 @@ def scenario_3(h):
     process = subprocess.Popen([h.hook_bin, "--json", "login"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                text=True, env=h.cli_env(denied_home))
     device = json.loads(process.stdout.readline())
-    status, _ = h.accounts("POST", f"/device/{device['user_code']}/deny", c1)
+    status, _ = h.accounts("POST", f"/v1/device/{device['user_code']}/deny", c1)
     _, err = process.communicate(timeout=30)
     error = h.hook_json_error(err)
     saved = [str(path.relative_to(denied_home)) for path in denied_home.rglob("profiles.json")]

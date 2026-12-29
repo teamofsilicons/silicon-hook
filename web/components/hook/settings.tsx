@@ -20,7 +20,7 @@ const COMMANDS = [["Install or update", "silicon-apps install hook"], ["Sign in"
 
 export function SettingsPage({ account, accountsUrl }: { account: SessionAccount; accountsUrl: string }) {
   const { signOut, pending } = useSignOut();
-  const service = useQuery({ queryKey: ["version"], queryFn: ({ signal }) => api.get<Record<string, unknown>>("/api/version", { signal }) });
+  const service = useQuery({ queryKey: ["version"], queryFn: ({ signal }) => api.get<Record<string, unknown>>("/api/v3/version", { signal }) });
   return (
     <>
       <PageBar title="Settings" />

@@ -59,7 +59,7 @@ pub(super) async fn apply_interface_cors(
     next: Next,
 ) -> Response {
     let path = request.uri().path();
-    if path.starts_with("/api/")
+    if path.starts_with("/api/v3/")
         || matches!(
             path,
             "/api/version" | "/api/contracts" | "/api/openapi.yaml" | "/healthz" | "/readyz"
@@ -188,7 +188,7 @@ pub(super) async fn close_connections_while_stopping(
 }
 
 pub(super) fn is_health_path(path: &str) -> bool {
-    matches!(path, "/health" | "/healthz" | "/readyz")
+    matches!(path, "/healthz" | "/readyz")
 }
 
 pub(super) async fn enforce_timeout(
@@ -285,14 +285,14 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let app = Router::new()
             .route(
-                "/api/silicons/{silicon_id}/hooks",
+                "/api/v3/silicons/{silicon_id}/hooks",
                 get(|| async { StatusCode::UNAUTHORIZED }),
             )
             .layer(middleware::from_fn(request_scope));
         let response = app
             .oneshot(
                 Request::builder()
-                    .uri("/api/silicons/acme/hooks")
+                    .uri("/api/v3/silicons/acme/hooks")
                     .body(Body::empty())?,
             )
             .await?;

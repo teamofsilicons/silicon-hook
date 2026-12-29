@@ -450,7 +450,7 @@ class Test:
 
     def hook(self, silicon, who=None, name="Provider", **more):
         body = {"name": name, **more}
-        answer = self.must(f"create the hook {name}", self.call("POST", f"/api/silicons/{silicon.id}/hooks",
+        answer = self.must(f"create the hook {name}", self.call("POST", f"/api/v3/silicons/{silicon.id}/hooks",
                                                                 who or silicon, body, idem=True), 201)
         return answer.json
 
@@ -472,7 +472,7 @@ class Test:
     def events(self, silicon, who=None, query=""):
         found, cursor = [], None
         while True:
-            page = self.call("GET", f"/api/silicons/{silicon.id}/events?limit=100{query}"
+            page = self.call("GET", f"/api/v3/silicons/{silicon.id}/events?limit=100{query}"
                              + (f"&cursor={urllib.parse.quote(cursor)}" if cursor else ""), who or silicon)
             if page.status != 200:
                 raise Stop(f"could not list events: {page}")
@@ -520,7 +520,7 @@ def system(t):
     t.everywhere("alive", "GET", "/healthz")
     for answer in t.everywhere("ready", "GET", "/readyz"):
         t.check("ready, with Ting on", answer.json == {"status": "ready", "delivery": {"ting": "enabled"}}, answer)
-    for answer in t.everywhere("version", "GET", "/api/version"):
+    for answer in t.everywhere("version", "GET", "/api/v3/version"):
         t.check("the version is the contract's", answer.json["version"] == t.contract.document["info"]["version"], answer)
     offered = {"Silicon-Hook-Supported-API-Versions": "v3,v2"}
     chosen = t.expect("versions: v3 is chosen", t.call("GET", "/api/version", headers=offered), 200)
@@ -533,7 +533,7 @@ def system(t):
     contracts = t.expect("contracts", t.call("GET", "/api/contracts"), 200)
     t.check("v3 is active, v2 and v1 ended", [(item["api_version"], item["status"]) for item in
             contracts.json["contracts"]] == [("v3", "active"), ("v2", "sunset"), ("v1", "sunset")], contracts)
-    for answer in t.everywhere("how to sign in", "GET", "/api/auth/accounts"):
+    for answer in t.everywhere("how to sign in", "GET", "/api/v3/auth/accounts"):
         t.check("sign-in names app and audience", answer.json["app_id"] == answer.json["token"]["audience"] == "hook"
                 and answer.json["delivery"] == "ting", answer)
         t.check("and no secret", "sa_app_" not in answer.raw.decode() and "whsec_" not in answer.raw.decode())
@@ -541,8 +541,8 @@ def system(t):
         t.expect(f"{path} has ended", t.call("GET", path), 410, "api_version_sunset")
     t.expect("an unknown address", t.call("GET", "/does-not-exist"), 404, "not_found")
     t.expect("a wrong method", t.call("POST", "/healthz"), 405, "method_not_allowed")
-    t.expect("pinned to v3", t.call("GET", "/api/version", headers={"Silicon-Hook-API-Version": "v3"}), 200)
-    t.expect("pinned to v2", t.call("GET", "/api/version", headers={"Silicon-Hook-API-Version": "v2"}), 400,
+    t.expect("pinned to v3", t.call("GET", "/api/v3/version", headers={"Silicon-Hook-API-Version": "v3"}), 200)
+    t.expect("pinned to v2", t.call("GET", "/api/v3/version", headers={"Silicon-Hook-API-Version": "v2"}), 400,
              "api_version_mismatch")
     named = t.call("GET", "/healthz", headers={"X-Request-Id": "pod-test-1"})
     t.check("keeps the request id", named.headers.get("x-request-id") == "pod-test-1", named)
@@ -561,7 +561,7 @@ def people(t):
 def sign_in(t):
     people(t)
     for person in t.people.values():
-        for answer in t.everywhere(f"{person.name} is signed in", "GET", "/api/auth/status", person):
+        for answer in t.everywhere(f"{person.name} is signed in", "GET", "/api/v3/auth/status", person):
             t.check(f"{person.name} is who the token says", answer.json == {
                 "authenticated": True, "app_id": "hook", "uuid": person.uuid, "id": person.id, "kind": person.kind}, answer)
     cos, now = t.people["cos"], int(time.time())
@@ -575,20 +575,20 @@ def sign_in(t):
         "token_malformed": "not-a-token",
     }
     for code, token in refused.items():
-        for answer in t.everywhere(code, "GET", "/api/auth/status", token=token, status=401, code=code):
+        for answer in t.everywhere(code, "GET", "/api/v3/auth/status", token=token, status=401, code=code):
             t.check(f"{code} says how to sign in", "www-authenticate" in answer.headers, answer)
     for value in ("Basic bWFkZTp1cA==", "Bearer", "Bearer two words"):
-        t.expect(f"Authorization: {value}", t.call("GET", "/api/auth/status", headers={"Authorization": value}), 401)
+        t.expect(f"Authorization: {value}", t.call("GET", "/api/v3/auth/status", headers={"Authorization": value}), 401)
     ended = t.token(cos)
-    t.everywhere("a second sign-in", "GET", "/api/auth/status", token=ended)
+    t.everywhere("a second sign-in", "GET", "/api/v3/auth/status", token=ended)
     t.control("POST", "/accounts/end-token", {"token": ended})
-    t.everywhere("ended in Silicon Accounts", "GET", "/api/auth/status", token=ended, status=401, code="session_ended")
-    t.everywhere("the first sign-in goes on", "GET", "/api/auth/status", cos)
+    t.everywhere("ended in Silicon Accounts", "GET", "/api/v3/auth/status", token=ended, status=401, code="session_ended")
+    t.everywhere("the first sign-in goes on", "GET", "/api/v3/auth/status", cos)
 
 
 def sample_calls(silicon, hook, event, account):
     """One request per operation about one Silicon: name -> (method, path, body, needs an idempotency key)."""
-    base = f"/api/silicons/{silicon.id}"
+    base = f"/api/v3/silicons/{silicon.id}"
     one = f"{base}/hooks/{hook}"
     return {
         "getAccess": ("GET", f"{base}/access", None, False),
@@ -632,12 +632,12 @@ def refusals(t):
     cos = p["cos"]
     hook = t.open_hook(cos, "Untouched")
     event = t.must("one event", t.provide(hook), 200).json["receipt_id"]
-    before = t.call("GET", f"/api/silicons/{cos.id}/hooks/{hook['id']}", cos).json
+    before = t.call("GET", f"/api/v3/silicons/{cos.id}/hooks/{hook['id']}", cos).json
     calls = sample_calls(cos, hook["id"], event, p["carol"])
-    calls.update({"authStatus": ("GET", "/api/auth/status", None, False),
-                  "listSilicons": ("GET", "/api/silicons", None, False),
-                  "deliveryStatus": ("GET", "/api/delivery", None, False),
-                  "enrolRecipient": ("POST", "/api/delivery/recipient", None, False)})
+    calls.update({"authStatus": ("GET", "/api/v3/auth/status", None, False),
+                  "listSilicons": ("GET", "/api/v3/silicons", None, False),
+                  "deliveryStatus": ("GET", "/api/v3/delivery", None, False),
+                  "enrolRecipient": ("POST", "/api/v3/delivery/recipient", None, False)})
     protected = {name for name, op in t.contract.operations.items() if op["protected"]}
     t.check("the test has a request for every protected operation", protected == set(calls), protected ^ set(calls))
     ended = t.token(cos)
@@ -649,15 +649,15 @@ def refusals(t):
             continue
         for who in ("carol", "dave", "dev", "ext"):
             t.expect(f"{name} by {who}, who has no access", t.call(method, path, p[who], body, idem=idem), 403, "no_access")
-    after = t.call("GET", f"/api/silicons/{cos.id}/hooks/{hook['id']}", cos).json
+    after = t.call("GET", f"/api/v3/silicons/{cos.id}/hooks/{hook['id']}", cos).json
     t.check("nothing changed", before == after, f"{before}\n{after}")
-    listed = t.call("GET", f"/api/silicons/{cos.id}/hooks", cos)
+    listed = t.call("GET", f"/api/v3/silicons/{cos.id}/hooks", cos)
     t.check("nothing was created", [item["id"] for item in listed.items] == [hook["id"]], listed)
 
 
 def hooks(t):
     p = t.people
-    cos, base = p["cos"], f"/api/silicons/{p['cos'].id}/hooks"
+    cos, base = p["cos"], f"/api/v3/silicons/{p['cos'].id}/hooks"
     made = t.hook(cos, name="Shop", description="Orders ✓", time_zone="Asia/Kolkata")
     one = f"{base}/{made['id']}"
     t.check("a new secret", re.fullmatch(r"v1\.[A-Za-z0-9]{32}", made["signing_secret"] or ""), made)
@@ -665,7 +665,7 @@ def hooks(t):
     for answer in t.everywhere("every copy knows the hook", "GET", one, cos):
         t.check("without its secret", answer.json == {name: value for name, value in made.items() if name != "signing_secret"},
                 answer)
-    by_uuid = t.expect("the Silicon by its uuid", t.call("GET", f"/api/silicons/{cos.uuid}/hooks/{made['id']}", cos), 200)
+    by_uuid = t.expect("the Silicon by its uuid", t.call("GET", f"/api/v3/silicons/{cos.uuid}/hooks/{made['id']}", cos), 200)
     t.check("is the same hook", by_uuid.json["id"] == made["id"])
 
     changed = t.expect("change it", t.call("PATCH", one, cos, {"name": "Shop 2", "description": None, "time_zone": "UTC"}), 200)
@@ -725,13 +725,13 @@ def hooks(t):
     t.expect("store its secret", t.call("PATCH", f"{base}/{own['id']}", cos, {"signature": {"secret": secret}}), 200)
     signed = t.control("POST", "/accounts/raw-webhook", {"body": '{"event_id":"evt_x","type":"ping","data":{}}', "secret": secret})
     receipt = t.expect("an event signed by Accounts", t.provide(own, signed["body"].encode(), headers=signed["headers"]), 200)
-    t.expect("is accepted as an event", t.call("GET", f"/api/silicons/{cos.id}/events/{receipt.json['receipt_id']}", cos), 200)
+    t.expect("is accepted as an event", t.call("GET", f"/api/v3/silicons/{cos.id}/events/{receipt.json['receipt_id']}", cos), 200)
 
 
 def wrong_input(t):
     p = t.people
     cos, alice = p["cos"], p["alice"]
-    base = f"/api/silicons/{cos.id}"
+    base = f"/api/v3/silicons/{cos.id}"
     hook = t.hook(cos, name="Checked")
     one, unknown = f"{base}/hooks/{hook['id']}", f"{base}/hooks/{UNKNOWN_ID}"
     text = {"Content-Type": "text/plain"}
@@ -791,12 +791,12 @@ def wrong_input(t):
         t.expect(f"not an event id{suffix}", t.call("GET", f"{base}/events/nothing{suffix}", cos), 422, "invalid_event_id")
 
     for path in ("access", "allow-list", "hooks", "events", "blocked-requests", "delivery/subscription"):
-        t.expect(f"{path} of an unknown Silicon", t.call("GET", f"/api/silicons/si:nobody-{t.run}/{path}", alice), 404,
+        t.expect(f"{path} of an unknown Silicon", t.call("GET", f"/api/v3/silicons/si:nobody-{t.run}/{path}", alice), 404,
                  "silicon_not_found")
-        t.expect(f"{path} of a Carbon", t.call("GET", f"/api/silicons/{alice.id}/{path}", alice), 404, "not_a_silicon")
-    t.expect("not an account id", t.call("GET", "/api/silicons/not%20an%20id/hooks", alice), 422, "invalid_account")
-    t.expect("observe an unknown Silicon", t.call("POST", f"/api/silicons/si:nobody-{t.run}/delivery/subscription", alice), 404, "silicon_not_found")
-    t.expect("stop observing an unknown Silicon", t.call("DELETE", f"/api/silicons/si:nobody-{t.run}/delivery/subscription", alice), 404)
+        t.expect(f"{path} of a Carbon", t.call("GET", f"/api/v3/silicons/{alice.id}/{path}", alice), 404, "not_a_silicon")
+    t.expect("not an account id", t.call("GET", "/api/v3/silicons/not%20an%20id/hooks", alice), 422, "invalid_account")
+    t.expect("observe an unknown Silicon", t.call("POST", f"/api/v3/silicons/si:nobody-{t.run}/delivery/subscription", alice), 404, "silicon_not_found")
+    t.expect("stop observing an unknown Silicon", t.call("DELETE", f"/api/v3/silicons/si:nobody-{t.run}/delivery/subscription", alice), 404)
 
     access, allowed = f"{base}/access", f"{base}/allow-list"
     bob = p["bob"].id
@@ -814,7 +814,7 @@ def wrong_input(t):
     t.expect("allow itself", t.call("PUT", f"{allowed}/{cos.id}", cos), 409, "cannot_allow_self")
     t.expect("allow an unknown account", t.call("PUT", f"{allowed}/c:nobody-{t.run}", cos), 404, "account_not_found")
     t.expect("disallow who is not on the list", t.call("DELETE", f"{allowed}/{bob}", cos), 404, "not_allowed")
-    t.expect("enrol with a body", t.call("POST", "/api/delivery/recipient", cos, {}), 400, "unexpected_request_body")
+    t.expect("enrol with a body", t.call("POST", "/api/v3/delivery/recipient", cos, {}), 400, "unexpected_request_body")
 
     t.expect("a webhook address with a wrong form", t.call("POST", f"/silicon/{cos.id}/short", raw=b"{}"), 422, "invalid_endpoint_key")
     t.expect("an unknown webhook address", t.call("POST", f"/silicon/{cos.id}/ZZZZZZZZ", raw=b"{}"), 404, "not_found")
@@ -826,10 +826,10 @@ def wrong_input(t):
 def access(t):
     """The Silicon, its custodian, a manage and a view grant: what each may do, and what lists show."""
     p = t.people
-    cos, dev, ext, base = p["cos"], p["dev"], p["ext"], f"/api/silicons/{p['cos'].id}"
+    cos, dev, ext, base = p["cos"], p["dev"], p["ext"], f"/api/v3/silicons/{p['cos'].id}"
 
     def seen(person):
-        return {item["silicon"]["uuid"]: item["access"] for item in t.call("GET", "/api/silicons", person).items}
+        return {item["silicon"]["uuid"]: item["access"] for item in t.call("GET", "/api/v3/silicons", person).items}
 
     t.check("Alice sees the Silicons she looks after, as custodian", seen(p["alice"]) == {cos.uuid: "custodian", dev.uuid: "custodian"},
             seen(p["alice"]))
@@ -841,7 +841,7 @@ def access(t):
             and by_alice.json["grant"]["granted_by"]["uuid"] == p["alice"].uuid, by_alice)
     t.expect("Cos grants view to Vera, by uuid", t.call("PUT", f"{base}/access/{p['vera'].uuid}", cos, {"level": "view"}), 200)
     for copy in range(len(t.copies)):
-        listed = t.call("GET", "/api/silicons", p["vera"], copy=copy)
+        listed = t.call("GET", "/api/v3/silicons", p["vera"], copy=copy)
         t.check(f"Vera sees Cos (copy {copy + 1})", [(item["silicon"]["uuid"], item["access"]) for item in listed.items]
                 == [(cos.uuid, "view")], listed)
 
@@ -905,13 +905,13 @@ def access(t):
 
     # A Silicon of another custodian has to allow it first.
     grant = f"{base}/access/{ext.id}"
-    t.expect("Alice cannot allow for Ext", t.call("PUT", f"/api/silicons/{ext.id}/allow-list/{p['alice'].id}", p["alice"]), 403, "no_access")
-    allowed = t.expect("Dave allows Alice", t.call("PUT", f"/api/silicons/{ext.id}/allow-list/{p['alice'].id}", p["dave"]), 200)
+    t.expect("Alice cannot allow for Ext", t.call("PUT", f"/api/v3/silicons/{ext.id}/allow-list/{p['alice'].id}", p["alice"]), 403, "no_access")
+    allowed = t.expect("Dave allows Alice", t.call("PUT", f"/api/v3/silicons/{ext.id}/allow-list/{p['alice'].id}", p["dave"]), 200)
     t.check("the entry names both", (allowed.json["account"]["uuid"], allowed.json["added_by"]) == (p["alice"].uuid, p["dave"].uuid), allowed)
     t.expect("now the grant works", t.call("PUT", grant, p["alice"], {"level": "view"}), 200)
     t.everywhere("Ext reads Cos's hooks", "GET", f"{base}/hooks", ext)
     t.expect("but creates none", t.call("POST", f"{base}/hooks", ext, {"name": "x"}, idem=True), 403, "forbidden")
-    t.expect("no longer allowed", t.call("DELETE", f"/api/silicons/{ext.id}/allow-list/{p['alice'].id}", ext), 204)
+    t.expect("no longer allowed", t.call("DELETE", f"/api/v3/silicons/{ext.id}/allow-list/{p['alice'].id}", ext), 204)
     t.expect("so no change of the grant", t.call("PUT", grant, p["alice"], {"level": "manage"}), 403, "silicon_not_reachable")
     t.everywhere("the grant itself stays", "GET", f"{base}/hooks", ext)
 
@@ -925,7 +925,7 @@ def access(t):
 
 def provider_webhooks(t):
     cos = t.people["cos"]
-    base = f"/api/silicons/{cos.id}"
+    base = f"/api/v3/silicons/{cos.id}"
     hook = t.hook(cos, name="Signed")
     one, secret = f"{base}/hooks/{hook['id']}", hook["signing_secret"]
 
@@ -1044,7 +1044,7 @@ def address_block(t):
     hook, other = t.hook(cos, name="Blocks"), t.open_hook(cos, "Next to it")
     bad, fine = sent_by("203.0.113.8"), sent_by("203.0.113.9")
     probe = t.provide(other, headers=bad)
-    seen = t.call("GET", f"/api/silicons/{cos.id}/events/{probe.json['receipt_id']}", cos).json["request"]["remote_ip"]
+    seen = t.call("GET", f"/api/v3/silicons/{cos.id}/events/{probe.json['receipt_id']}", cos).json["request"]["remote_ip"]
     t.need("the copies believe this test about who sent a request", seen == "203.0.113.8", f"the event says {seen}")
     answers = [t.provide(hook, b"{}", "v1.wrong", bad) for _ in range(12)]
     answers += t.together(*[lambda: t.provide(hook, b"{}", "v1.wrong", bad)] * 7)
@@ -1057,7 +1057,7 @@ def address_block(t):
         t.check("for up to a day", 80_000 < int(blocked.headers.get("retry-after", 0)) <= 86_400, blocked.headers)
         t.expect(f"another hook is not (copy {copy + 1})", t.provide(other, headers=bad, copy=copy), 200)
         t.expect(f"another address is not (copy {copy + 1})", t.provide(hook, b"{}", secret, fine, copy=copy), 200)
-    listed = t.call("GET", f"/api/silicons/{cos.id}/hooks/{hook['id']}/blocked-requests", cos)
+    listed = t.call("GET", f"/api/v3/silicons/{cos.id}/hooks/{hook['id']}/blocked-requests", cos)
     t.check("all 20 are in the blocked list", len(listed.items) == 20, f"{len(listed.items)} entries")
 
 
@@ -1069,7 +1069,7 @@ def proxies(t):
     def sender(headers=None, copy=None):
         """Whom Hook writes down as the sender."""
         taken = t.must("a webhook", t.provide(look, headers=headers, copy=copy), 200)
-        return t.call("GET", f"/api/silicons/{cos.id}/events/{taken.json['receipt_id']}", cos).json["request"]["remote_ip"]
+        return t.call("GET", f"/api/v3/silicons/{cos.id}/events/{taken.json['receipt_id']}", cos).json["request"]["remote_ip"]
 
     def strikes(hook, headers=None, copy=None, count=20):
         """Wrong signatures, as many as block an address. All of them have to be answered."""
@@ -1108,7 +1108,7 @@ def proxies(t):
     strikes(alone, sent_by("made-up"), count=25)
     for copy in range(len(t.copies)):
         right(f"a trusted sender is never blocked (copy {copy + 1})", alone, 200, copy=copy)
-    listed = t.call("GET", f"/api/silicons/{cos.id}/hooks/{alone['id']}/blocked-requests", cos)
+    listed = t.call("GET", f"/api/v3/silicons/{cos.id}/hooks/{alone['id']}/blocked-requests", cos)
     t.check("its 50 wrong requests are in the blocked list", len(listed.items) == 50, f"{len(listed.items)} entries")
 
     # From an untrusted sender the header is only a claim.
@@ -1142,7 +1142,7 @@ def accounts_webhook(t):
     alice = p["alice"]
     moving, target = t.person("moving", "silicon", alice), t.person("target")
     hook = t.open_hook(moving, "Moves")
-    path = f"/api/silicons/{moving.uuid}"
+    path = f"/api/v3/silicons/{moving.uuid}"
 
     # The same event twice, also at the same moment, changes something once.
     old = moving.id
@@ -1178,19 +1178,19 @@ def accounts_webhook(t):
     t.expect("Bob may view", t.call("PUT", f"{path}/access/{bob.id}", target, {"level": "view"}), 200)
     t.expect("Bob observes", t.call("POST", f"{path}/delivery/subscription", bob), 200)
     before = t.token(bob, iat=earlier, nbf=earlier)
-    t.everywhere("Bob's older sign-in", "GET", "/api/auth/status", token=before)
+    t.everywhere("Bob's older sign-in", "GET", "/api/v3/auth/status", token=before)
     t.expect("Bob signs out everywhere", t.accounts_event("membership.signed_out", {"uuid": bob.uuid, "reason": "signed_out_everywhere"}, copy=0), 204)
-    t.everywhere("his older sign-in is over", "GET", "/api/auth/status", token=before, status=401, code="session_ended")
+    t.everywhere("his older sign-in is over", "GET", "/api/v3/auth/status", token=before, status=401, code="session_ended")
     t.everywhere("for every request", "GET", f"{path}/hooks", token=before, status=401, code="session_ended")
     time.sleep(1.1)
     bob.token = t.token(bob)
-    t.everywhere("he can sign in again", "GET", "/api/auth/status", bob)
+    t.everywhere("he can sign in again", "GET", "/api/v3/auth/status", bob)
     for answer in t.everywhere("his copies ended with the sign-out", "GET", f"{path}/delivery/subscription", bob):
         t.check("no subscription", answer.json == {"receiving": False, "subscription": None}, answer)
     before = bob.token
     time.sleep(1.1)
     t.expect("access removed", t.accounts_event("membership.access_removed", {"uuid": bob.uuid}, copy=len(t.copies) - 1), 204)
-    t.everywhere("ends his sign-ins too", "GET", "/api/auth/status", token=before, status=401, code="session_ended")
+    t.everywhere("ends his sign-ins too", "GET", "/api/v3/auth/status", token=before, status=401, code="session_ended")
     time.sleep(1.1)
     bob.token = t.token(bob)
 
@@ -1199,18 +1199,18 @@ def accounts_webhook(t):
     t.expect("a guest may view", t.call("PUT", f"{path}/access/{guest.id}", target, {"level": "view"}), 200)
     t.control("POST", "/accounts/delete", {"uuid": guest.uuid})
     t.expect("the guest is deleted", t.accounts_event("account.deleted", {"uuid": guest.uuid}, copy=0), 204)
-    t.everywhere("the guest is out", "GET", "/api/auth/status", guest, 401, "account_deleted")
+    t.everywhere("the guest is out", "GET", "/api/v3/auth/status", guest, 401, "account_deleted")
     for answer in t.everywhere("who has access", "GET", f"{path}/access", target):
         t.check("the guest's grant is gone", guest.uuid not in answer.raw.decode(), answer)
     t.control("POST", "/accounts/delete", {"uuid": moving.uuid})
     t.expect("the Silicon is deleted", t.accounts_event("account.deleted", {"uuid": moving.uuid}, copy=len(t.copies) - 1), 204)
-    t.everywhere("its sign-in is over", "GET", "/api/auth/status", moving, 401, "account_deleted")
+    t.everywhere("its sign-in is over", "GET", "/api/v3/auth/status", moving, 401, "account_deleted")
     for segment in (old, moving.id, moving.uuid):
         t.everywhere("its webhook address is over", "POST", f"/silicon/{segment}/{hook['endpoint_key']}", raw=b"{}", status=410, code="account_deleted")
     for operation, (method, route, body, idem) in sample_calls(moving, hook["id"], after, p["carol"]).items():
         if operation != "stopObservingSilicon":
             t.expect(f"{operation} of a deleted Silicon", t.call(method, route.replace(moving.id, moving.uuid), target, body, idem=idem), 410, "account_deleted")
-    listed = t.call("GET", "/api/silicons", target)
+    listed = t.call("GET", "/api/v3/silicons", target)
     t.check("lists leave it out", moving.uuid not in listed.raw.decode(), listed)
 
 
@@ -1218,11 +1218,11 @@ def ting_delivery(t):
     p = t.people
     alice, bob = p["alice"], p["bob"]
     sil = t.person("sender", "silicon", alice)
-    base = f"/api/silicons/{sil.id}"
+    base = f"/api/v3/silicons/{sil.id}"
     here = f"{base}/delivery/subscription"
-    for answer in t.everywhere("delivery is on", "GET", "/api/delivery", sil):
+    for answer in t.everywhere("delivery is on", "GET", "/api/v3/delivery", sil):
         t.check("through Ting", answer.json == {"enabled": True, "transport": "ting"}, answer)
-    enrolled = t.expect("the Silicon enrols", t.call("POST", "/api/delivery/recipient", sil), 200)
+    enrolled = t.expect("the Silicon enrols", t.call("POST", "/api/v3/delivery/recipient", sil), 200)
     t.check("for itself", enrolled.json["recipient"] == {"uuid": sil.uuid, "id": sil.id}, enrolled)
     t.check("and Ting was told so by a proof of its own", [(item["for"], item["speaks_for"], item["outcome"]) for item in
             t.ting(sil)["subscriptions"]] == [(sil.uuid, sil.uuid, "subscribed")], t.ting(sil)["subscriptions"])
@@ -1272,14 +1272,14 @@ def ting_delivery(t):
 
     # Enrolling while Ting or Accounts does not work
     t.mode("ting", "failing", status=429, code="rate_limited", retry_after=7, times=1, **{"for": bob.uuid})
-    busy = t.expect("Ting is busy", t.call("POST", "/api/delivery/recipient", bob), 429, "rate_limited")
+    busy = t.expect("Ting is busy", t.call("POST", "/api/v3/delivery/recipient", bob), 429, "rate_limited")
     t.check("the pause is passed on", busy.headers.get("retry-after") == "7", busy.headers)
     t.mode("ting", "failing", status=403, code="permission_denied", times=1, **{"for": bob.uuid})
-    t.expect("Ting refuses", t.call("POST", "/api/delivery/recipient", bob), 502, "ting_rejected")
+    t.expect("Ting refuses", t.call("POST", "/api/v3/delivery/recipient", bob), 502, "ting_rejected")
     t.control("POST", "/accounts/proofs", {"refuse": True})
-    t.expect("Accounts gives no proof", t.call("POST", "/api/delivery/recipient", bob), 503, "proof_unavailable")
+    t.expect("Accounts gives no proof", t.call("POST", "/api/v3/delivery/recipient", bob), 503, "proof_unavailable")
     t.control("POST", "/accounts/proofs", {"refuse": False})
-    t.expect("and works again", t.call("POST", "/api/delivery/recipient", bob), 200)
+    t.expect("and works again", t.call("POST", "/api/v3/delivery/recipient", bob), 200)
 
 
 def ting_trouble(t):
@@ -1287,7 +1287,7 @@ def ting_trouble(t):
     settled(t)
     alice = t.people["alice"]
     sil = t.person("patient", "silicon", alice)
-    base = f"/api/silicons/{sil.id}"
+    base = f"/api/v3/silicons/{sil.id}"
     hook = t.open_hook(sil, "Patient")
 
     def result(event):
@@ -1333,7 +1333,7 @@ def ting_trouble(t):
         down = t.wait(lambda: publication(event).json["last_error_code"] and publication(event), 30)
         t.check("while Ting is gone, the event waits", down and (down.json["state"], down.json["last_error_code"])
                 == ("pending", "transport_unavailable"), publication(event))
-        t.expect("enrolling while Ting is gone", t.call("POST", "/api/delivery/recipient", sil), 503)
+        t.expect("enrolling while Ting is gone", t.call("POST", "/api/v3/delivery/recipient", sil), 503)
         t.everywhere("history works", "GET", f"{base}/events/{event}", sil)
         # A deleted hook's events wait too, until it is restored.
         doomed = t.open_hook(sil, "Deleted meanwhile")
@@ -1378,14 +1378,14 @@ def neighbours_down(t):
                     if taken.status == 200:
                         t.disturbed.add(taken.json["receipt_id"])
                     if neighbour == "ting":
-                        t.expect(f"requests while {label}", t.call("GET", f"/api/silicons/{cos.id}/hooks", cos, copy=copy), 200)
+                        t.expect(f"requests while {label}", t.call("GET", f"/api/v3/silicons/{cos.id}/hooks", cos, copy=copy), 200)
                     elif mode != "slow" or copy == 0:
-                        t.expect(f"no sign-in is believed while {label}", t.call("GET", "/api/auth/status", cos, copy=copy), 503, "accounts_unavailable")
-                        t.expect(f"and nothing is created while {label}", t.call("POST", f"/api/silicons/{cos.id}/hooks", cos, {"name": "Outage"},
+                        t.expect(f"no sign-in is believed while {label}", t.call("GET", "/api/v3/auth/status", cos, copy=copy), 503, "accounts_unavailable")
+                        t.expect(f"and nothing is created while {label}", t.call("POST", f"/api/v3/silicons/{cos.id}/hooks", cos, {"name": "Outage"},
                                                                                  idem=True, copy=copy), 503, "accounts_unavailable")
             finally:
                 t.mode(neighbour)
-        t.everywhere(f"{name} is back", "GET", f"/api/silicons/{cos.id}/hooks", cos)
+        t.everywhere(f"{name} is back", "GET", f"/api/v3/silicons/{cos.id}/hooks", cos)
 
 
 def senders(t):

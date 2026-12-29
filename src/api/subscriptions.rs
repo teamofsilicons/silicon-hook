@@ -45,7 +45,7 @@ fn require_observer(context: &crate::domain::AuthorizationContext) -> Result<(),
     }
 }
 
-/// `GET /api/silicons/{s}/delivery/subscription`.
+/// `GET /api/v3/silicons/{s}/delivery/subscription`.
 pub(super) async fn get(
     Extension(state): Extension<ApiState>,
     Path(silicon): Path<String>,
@@ -69,7 +69,7 @@ pub(super) async fn get(
     ))
 }
 
-/// `POST /api/silicons/{s}/delivery/subscription`: receive copies of the
+/// `POST /api/v3/silicons/{s}/delivery/subscription`: receive copies of the
 /// Silicon's future events. Enrols the caller with Ting first.
 pub(super) async fn subscribe(
     Extension(state): Extension<ApiState>,
@@ -104,7 +104,7 @@ pub(super) async fn subscribe(
     ))
 }
 
-/// `DELETE /api/silicons/{s}/delivery/subscription`: stop receiving copies.
+/// `DELETE /api/v3/silicons/{s}/delivery/subscription`: stop receiving copies.
 /// Works even after the caller lost access to the Silicon.
 pub(super) async fn unsubscribe(
     Extension(state): Extension<ApiState>,

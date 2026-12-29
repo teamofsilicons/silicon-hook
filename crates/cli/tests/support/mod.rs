@@ -260,7 +260,7 @@ async fn hook_api(State(stub): State<Arc<Stub>>, request: Request<Body>) -> Resp
     if path == "/api/version" {
         return Json(json!({"service": "silicon-hook", "selected_api_version": "v3", "supported_api_versions": ["v3"], "build": "stub"})).into_response();
     }
-    if path == "/api/version" {
+    if path == "/api/v3/version" {
         return Json(json!({"service": "silicon-hook", "version": "1.0.0"})).into_response();
     }
     if path == "/readyz" {
@@ -293,15 +293,15 @@ async fn hook_api(State(stub): State<Arc<Stub>>, request: Request<Body>) -> Resp
         );
     };
     let silicon_path = |rest: &str| {
-        path == format!("/api/silicons/{}{rest}", SILICON.0)
-            || path == format!("/api/silicons/{}{rest}", SILICON.1)
+        path == format!("/api/v3/silicons/{}{rest}", SILICON.0)
+            || path == format!("/api/v3/silicons/{}{rest}", SILICON.1)
     };
     match method.as_str() {
-        "GET" if path == "/api/auth/status" => Json(json!({"authenticated": true, "app_id": "hook", "uuid": account.0, "id": account.1, "kind": account.2})).into_response(),
-        "GET" if path == "/api/silicons" => Json(json!({"items": [{"silicon": silicon_ref(), "access": if account.2 == "carbon" {"custodian"} else {"self"}, "custodian": CARBON.0}]})).into_response(),
-        "GET" if path == "/api/delivery" => Json(json!({"enabled": false, "reason": "Delivery through Ting is turned off on this Hook (SILICON_TING_BACKEND_URL is not set)."})).into_response(),
-        "POST" if path == "/api/delivery/recipient" => hook_error(StatusCode::CONFLICT, "delivery_disabled", "Delivery through Ting is turned off on this Hook."),
-        _ if !path.starts_with(&format!("/api/silicons/{}", SILICON.0)) && !path.starts_with(&format!("/api/silicons/{}", SILICON.1)) => {
+        "GET" if path == "/api/v3/auth/status" => Json(json!({"authenticated": true, "app_id": "hook", "uuid": account.0, "id": account.1, "kind": account.2})).into_response(),
+        "GET" if path == "/api/v3/silicons" => Json(json!({"items": [{"silicon": silicon_ref(), "access": if account.2 == "carbon" {"custodian"} else {"self"}, "custodian": CARBON.0}]})).into_response(),
+        "GET" if path == "/api/v3/delivery" => Json(json!({"enabled": false, "reason": "Delivery through Ting is turned off on this Hook (SILICON_TING_BACKEND_URL is not set)."})).into_response(),
+        "POST" if path == "/api/v3/delivery/recipient" => hook_error(StatusCode::CONFLICT, "delivery_disabled", "Delivery through Ting is turned off on this Hook."),
+        _ if !path.starts_with(&format!("/api/v3/silicons/{}", SILICON.0)) && !path.starts_with(&format!("/api/v3/silicons/{}", SILICON.1)) => {
             hook_error(StatusCode::NOT_FOUND, "silicon_not_found", "No Silicon with that id or uuid.")
         }
         "GET" if silicon_path("/hooks") => Json(json!({"items": [hook_json(HOOK_ID, true)]})).into_response(),
@@ -345,9 +345,9 @@ impl Drop for Server {
 pub async fn start() -> Server {
     let stub = Arc::new(Stub::default());
     let router = Router::new()
-        .route("/oauth/token", axum::routing::post(token))
-        .route("/oauth/revoke", axum::routing::post(revoke))
-        .route("/device/authorize", axum::routing::post(device))
+        .route("/v1/oauth/token", axum::routing::post(token))
+        .route("/v1/oauth/revoke", axum::routing::post(revoke))
+        .route("/v1/device/authorize", axum::routing::post(device))
         .fallback(hook_api)
         .with_state(stub.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")

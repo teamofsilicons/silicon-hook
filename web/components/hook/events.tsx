@@ -123,7 +123,7 @@ function Events({ uuid, kind }: { uuid: string; kind: Kind }) {
 }
 
 function DeliveryPreferences({ uuid }: { uuid: string }) {
-  const service = useQuery({ queryKey: ["delivery"], queryFn: () => api.get<{ enabled: boolean; reason?: string }>("/api/delivery") });
+  const service = useQuery({ queryKey: ["delivery"], queryFn: () => api.get<{ enabled: boolean; reason?: string }>("/api/v3/delivery") });
   const subscription = useQuery({ queryKey: ["subscription", uuid], queryFn: () => api.get<{ receiving: boolean; subscription: unknown }>(scope(uuid, "/delivery/subscription")) });
   const subscribed = Boolean(subscription.data?.subscription);
   const toggle = useMutation({
@@ -131,7 +131,7 @@ function DeliveryPreferences({ uuid }: { uuid: string }) {
     mutationFn: async () => {
       if (subscribed) await api.delete(scope(uuid, "/delivery/subscription"));
       else {
-        await api.post("/api/delivery/recipient");
+        await api.post("/api/v3/delivery/recipient");
         await api.post(scope(uuid, "/delivery/subscription"));
       }
       await subscription.refetch();

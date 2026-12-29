@@ -316,9 +316,9 @@ struct Accepted {
 
 fn ting_router(ting: Ting) -> Router {
     Router::new()
-        .route("/tings", post(send))
-        .route("/subscriptions", post(subscribe))
-        .route("/sent/query", post(receipt))
+        .route("/v1/tings", post(send))
+        .route("/v1/subscriptions", post(subscribe))
+        .route("/v1/sent/query", post(receipt))
         .with_state(ting)
 }
 
