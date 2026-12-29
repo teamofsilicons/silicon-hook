@@ -1,7 +1,7 @@
 //! What Hook knows about Silicon Accounts accounts: the cache keyed by uuid,
 //! every public id seen per account, grants and allow-lists.
 
-use sqlx::FromRow;
+use sqlx::{FromRow, Row as _};
 use time::OffsetDateTime;
 
 use super::{PostgresStore, StoreError};
@@ -182,6 +182,30 @@ impl PostgresStore {
         .await?
         .map(AccountRecord::try_from)
         .transpose()
+    }
+
+    /// Fold the migration guard into the account lookup, including when an
+    /// old subject no longer has an account row.
+    pub(crate) async fn token_account(
+        &self,
+        uuid: &AccountUuid,
+    ) -> Result<(bool, Option<AccountRecord>), StoreError> {
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT {ACCOUNT_COLUMNS}, EXISTS (
+                 SELECT 1 FROM hook_private.accounts_uuid128_map WHERE old_uuid=$1
+             ) AS retired
+             FROM (VALUES ($1::text)) AS subject(id)
+             LEFT JOIN hook_private.accounts ON uuid=subject.id AND kind IS NOT NULL"
+        )))
+        .bind(uuid.as_str())
+        .fetch_one(&self.pool)
+        .await?;
+        let account = if row.try_get::<Option<String>, _>("uuid")?.is_some() {
+            Some(AccountRecord::try_from(AccountRow::from_row(&row)?)?)
+        } else {
+            None
+        };
+        Ok((row.try_get("retired")?, account))
     }
 
     /// Reads the account whose current public id is `id` (the freshest when a

@@ -18,29 +18,28 @@ handed to Silicon Apps.
 
 ## Versions
 
-The service (`silicon-hook`), the client (`silicon-hook-client`) and the CLI
-(`silicon-hook-cli`) share one version, `1.1.5` today. A release tag is
-`v<version>` and must equal `crates/cli/Cargo.toml`; the package manifest takes
-its version from the same file, so the three never disagree. Breaking API changes
-also need a new API major ([contracts](contracts.md)).
+The package version comes from `crates/cli/Cargo.toml`. For a package release,
+raise the version, update the client dependency when needed and write
+`release-notes/VERSION.md`. Update the bundled CLI guides. The tracked paths,
+six targets and crate order are in `deploy/packages.toml`.
 
 ## Build and pack
 
-Push the tag (or run the `Silicon Apps release archives` workflow by hand). The
-workflow builds the CLI on these runners:
+The staging push asks the shared Packages workflow what changed. For a new
+version, it builds and keeps the checked archives. A manual run or a matching
+`vVERSION` tag can build them for inspection. Neither publishes anything.
 
 | Silicon Apps target | Rust target | Runner | Executable |
 | --- | --- | --- | --- |
 | linux-x86_64 | x86_64-unknown-linux-gnu | ubuntu-24.04 | hook |
 | linux-aarch64 | aarch64-unknown-linux-gnu | ubuntu-24.04-arm | hook |
 | windows-x86_64 | x86_64-pc-windows-msvc | windows-2025 | hook.exe |
-| windows-aarch64 | aarch64-pc-windows-msvc | windows-2025 (cross) | hook.exe |
+| windows-aarch64 | aarch64-pc-windows-msvc | windows-11-arm | hook.exe |
 | macos-x86_64 | x86_64-apple-darwin | macos-15-intel | hook |
 | macos-aarch64 | aarch64-apple-darwin | macos-15 | hook |
 
 Each runner checks the binary it built: the right executable format and
-processor, a glibc no newer than Ubuntu 24.04's for Linux, and, wherever the
-runner can execute it, the three commands every Silicon Apps package must answer
+processor, a glibc no newer than Ubuntu 24.04's for Linux, and the three commands every Silicon Apps package must answer
 signed out in an empty home: `hook --help`, `hook accounts --json` (with
 `"app_id": "hook"`) and `hook login status --json` (`{"authenticated": false}`).
 The Windows build links the Visual C++ runtime statically.
@@ -72,34 +71,17 @@ and no server, so no sign-in is used or needed. `PACKAGE_DISCOVERY=require`
 refuses to pack a binary this machine cannot run; `--check-only` checks a binary
 without packing.
 
-## Hand the release to Silicon Apps
+## Publish the tested packages
 
-Silicon Apps validates Linux packages on its workers. For macOS and Windows,
-run the **Verify existing native Apps archives** workflow using the release
-version, archive build run ID and source commit. Each job executes the packaged
-binary on its target. After the checks pass, supply `--confirm-platform-checks`
-when uploading the matching macOS and Windows archives.
+On main the shared workflow uses the exact files recorded on staging. It publishes
+new crates in dependency order, checks the Silicon Apps test release in an empty
+home and promotes it. `packages-VERSION` records the source commit. A failed
+package release can be resumed by rerunning the failed jobs.
 
-An author of the `hook` app uploads after review, from a signed-in
-`silicon-apps`:
-
-```sh
-silicon-apps upload hook --target linux-x86_64 hook-1.1.5-linux-x86_64.tar.gz
-silicon-apps upload hook --target linux-aarch64 hook-1.1.5-linux-aarch64.tar.gz
-silicon-apps release hook --version 1.1.5 --package PACKAGE_ID --package PACKAGE_ID
-silicon-apps promote hook DEVELOPMENT_RELEASE_ID --version 1.1.5
-```
-
-A new release starts in the development channel (`hook>dev`); promoting it makes
-the production release that `silicon-apps install hook` and the updater pick up.
-If a release turns out bad, withdraw it with a one-sentence reason
-(`silicon-apps withdraw hook RELEASE_ID --reason "…"`); installed copies move off
-it within about a minute. Publish the crates in dependency order:
-`cargo publish -p silicon-hook-client`, then `cargo publish -p silicon-hook-cli`.
-
-Deploy the matching backend before promoting a release whose API changed
-([deployment](deployment.md)): the CLI refuses a server that does not serve its
-API major.
+Before enabling `SILICON_PACKAGES=on`, configure the main-only `release`
+environment, the publisher's Silicon Accounts trust and trusted publishing on
+crates.io for both crates. Follow “Packages” in the infrastructure repository's
+`DEPLOYS.md`. Leave publication disabled until those are in place.
 
 ## Cross builds on macOS
 

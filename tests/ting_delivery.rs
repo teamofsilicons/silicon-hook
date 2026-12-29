@@ -54,8 +54,19 @@ impl StubTing {
                 answer
             }
         };
+        let muted = Arc::clone(&mute);
         let app = Router::new()
             .route("/v1/tings", post(take))
+            .route(
+                "/v1/tings/batch",
+                post(move |state, headers, body| async move {
+                    let answer = batch(&state, &headers, body);
+                    while muted.load(Ordering::SeqCst) {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                    answer
+                }),
+            )
             .route("/v1/subscriptions", post(subscribe))
             .route("/v1/sent/query", post(query))
             .with_state(calls.clone());
@@ -79,6 +90,158 @@ impl StubTing {
             },
         )
     }
+}
+
+fn batch(state: &State<Calls>, headers: &HeaderMap, Json(batch): Json<Value>) -> Json<Value> {
+    record(&state.0, "batch", headers, &batch);
+    let mut results = Vec::new();
+    for body in batch["tings"].as_array().into_iter().flatten() {
+        let (_, Json(accepted)) = send(state, headers, &Json(body.clone()));
+        results.push(
+            if body["data"]["data"]["metadata"]["delivery_sequence"] == 3
+                && batch["tings"]
+                    .as_array()
+                    .is_some_and(|items| items.len() == 6)
+            {
+                json!({"status":403, "error":{"code":"permission_denied"}})
+            } else {
+                json!({"status":202, "ting":accepted})
+            },
+        );
+    }
+    Json(json!({"results":results}))
+}
+
+#[tokio::test]
+async fn a_failed_enqueue_rolls_back_the_event_and_its_number() -> Result<()> {
+    let ting = StubTing::start().await?;
+    let Some(api) = TestApi::start_with_ting(Some(&ting.url)).await? else {
+        return Ok(());
+    };
+    let (cos, _, _) = setup(&api);
+    let endpoint = open_hook(&api, &cos).await?;
+    sqlx::query("ALTER TABLE hook_private.ting_outbox ADD CONSTRAINT unavailable CHECK (false)")
+        .execute(api.owner.pool())
+        .await?;
+    assert!(
+        api.deliver(&endpoint, &[], b"{}")
+            .await?
+            .0
+            .is_server_error()
+    );
+    sqlx::query("ALTER TABLE hook_private.ting_outbox DROP CONSTRAINT unavailable")
+        .execute(api.owner.pool())
+        .await?;
+    assert_eq!(api.deliver(&endpoint, &[], b"{}").await?.0, StatusCode::OK);
+    let numbers: Vec<i64> = sqlx::query_scalar("SELECT delivery_sequence FROM hook.events")
+        .fetch_all(api.owner.pool())
+        .await?;
+    assert_eq!(numbers, vec![1]);
+    assert_eq!(queued(&api).await?.len(), 1);
+    Ok(())
+}
+
+/// A webhook is routed, then its hook changes before the webhook is saved. It
+/// gets the answer of the hook as it is now, not "no such hook".
+#[tokio::test]
+async fn a_hook_that_changes_before_saving_is_routed_again() -> Result<()> {
+    let ting = StubTing::start().await?;
+    let Some(api) = TestApi::start_with_ting(Some(&ting.url)).await? else {
+        return Ok(());
+    };
+    let (cos, _, _) = setup(&api);
+    let endpoint = open_hook(&api, &cos).await?;
+
+    let new_secret =
+        "UPDATE hook.hooks SET secret_nonce = decode('0102030405060708090a0b0c', 'hex'),
+        encrypted_signing_secret = decode(repeat('ab', 48), 'hex'), encryption_key_id = '1'";
+    let (status, body) = deliver_during(&api, &endpoint, &[new_secret]).await?;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(queued(&api).await?.len(), 1, "saved once");
+
+    let retired = "INSERT INTO hook_private.retired_endpoint_keys (silicon_id, silicon_uuid, endpoint_key, hook_id, retired_at)
+        SELECT silicon_id, silicon_uuid, endpoint_key, id, now() FROM hook.hooks";
+    let new_address = "UPDATE hook.hooks SET endpoint_key = 'ZZZZ9999'";
+    let (status, body) = deliver_during(&api, &endpoint, &[retired, new_address]).await?;
+    assert_eq!(status, StatusCode::GONE, "{body}");
+    assert_eq!(
+        queued(&api).await?.len(),
+        1,
+        "the retired address saved nothing"
+    );
+    Ok(())
+}
+
+/// Delivers a webhook that is routed before `changes` and saved after them.
+async fn deliver_during(
+    api: &TestApi,
+    endpoint: &str,
+    changes: &[&'static str],
+) -> Result<(StatusCode, Value)> {
+    let mut transaction = api.owner.pool().begin().await?;
+    for change in changes {
+        sqlx::query(*change).execute(&mut *transaction).await?;
+    }
+    let commit = async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock')",
+            )
+            .fetch_one(api.owner.pool())
+            .await?
+            {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            anyhow::Ok(())
+        })
+        .await
+        .context("the webhook waits for the hook")??;
+        transaction.commit().await?;
+        anyhow::Ok(())
+    };
+    let (answer, committed) = tokio::join!(api.deliver(endpoint, &[], b"{}"), commit);
+    committed?;
+    answer
+}
+
+#[tokio::test]
+async fn commit_wakes_the_publisher_and_only_a_refused_entry_waits() -> Result<()> {
+    let ting = StubTing::start().await?;
+    let Some(api) = TestApi::start_with_ting(Some(&ting.url)).await? else {
+        return Ok(());
+    };
+    let (cos, _, _) = setup(&api);
+    deliver_many(&api, &cos, 6).await?;
+    let (_stop, stopping) = watch::channel(None);
+    let running = run_copy(&api, &ting, &api_readiness(&api), stopping)?;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while ting.calls("send").len() < 6 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+    assert_eq!(ting.calls("batch").len(), 1);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    deliver_many(&api, &cos, 1).await?;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while ting.calls("send").len() < 7 || queued(&api).await?.len() != 1 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        anyhow::Ok(())
+    })
+    .await??;
+    running.abort();
+    let sequences: Vec<_> = ting
+        .calls("send")
+        .iter()
+        .map(|(_, b)| b["data"]["data"]["metadata"]["delivery_sequence"].clone())
+        .collect();
+    assert_eq!(json!(sequences), json!([1, 2, 3, 4, 5, 6, 7]));
+    let refused: Vec<i64> = sqlx::query_scalar("SELECT delivery_sequence FROM hook.events e JOIN hook_private.ting_outbox o ON e.id=o.event_id WHERE last_error_code='consent_required'")
+        .fetch_all(api.owner.pool()).await?;
+    assert_eq!(refused, vec![3]);
+    Ok(())
 }
 
 /// Records a call and returns its number among calls to the same path.
@@ -405,6 +568,33 @@ fn keys(sends: &[(String, Value)]) -> HashSet<String> {
 }
 
 #[tokio::test]
+async fn an_uncertain_send_keeps_its_place_until_retry() -> Result<()> {
+    let ting = StubTing::start().await?;
+    let Some(api) = TestApi::start_with_ting(Some(&ting.url)).await? else {
+        return Ok(());
+    };
+    let (cos, _, _) = setup(&api);
+    deliver_many(&api, &cos, 2).await?;
+    sqlx::query(
+        "UPDATE hook_private.ting_outbox SET last_error_code='transport_unavailable',
+        next_attempt_at=now()+interval '1 minute' WHERE event_id IN
+        (SELECT id FROM hook.events WHERE delivery_sequence=1)",
+    )
+    .execute(api.owner.pool())
+    .await?;
+    let publisher = another_copy(&api, &ting)?;
+    assert!(!publisher.publish_one().await?);
+    assert_eq!(ting.calls("send").len(), 0);
+    sqlx::query("UPDATE hook_private.ting_outbox SET next_attempt_at=now()")
+        .execute(api.owner.pool())
+        .await?;
+    assert!(publisher.publish_one().await?);
+    let first = &ting.calls("send")[0].1;
+    assert_eq!(first["data"]["data"]["metadata"]["delivery_sequence"], 1);
+    Ok(())
+}
+
+#[tokio::test]
 async fn two_copies_send_every_event_exactly_once_with_their_own_proofs() -> Result<()> {
     let ting = StubTing::start().await?;
     let Some(api) = TestApi::start_with_ting(Some(&ting.url)).await? else {
@@ -419,16 +609,21 @@ async fn two_copies_send_every_event_exactly_once_with_their_own_proofs() -> Res
         }
         anyhow::Ok(sent)
     };
-    let (first, second) = tokio::join!(
-        work(another_copy(&api, &ting)?),
-        work(another_copy(&api, &ting)?)
-    );
+    let first_copy = another_copy(&api, &ting)?;
+    let second_copy = another_copy(&api, &ting)?;
+    // A single Silicon has only one active sender at a time. Hand the
+    // stream over once before the two copies compete for the rest.
+    assert!(first_copy.publish_one().await?);
+    assert!(second_copy.publish_one().await?);
+    let (first, second) = tokio::join!(work(first_copy), work(second_copy));
     let (first, second) = (first?, second?);
-    assert_eq!(first + second, 24);
-    assert!(first > 0 && second > 0, "both worked: {first} and {second}");
+    assert_eq!(first + second + 2, 24);
     let sends = ting.calls("send");
     assert_eq!(sends.len(), 24);
     assert_eq!(keys(&sends).len(), 24, "no event twice");
+    for (i, (_, send)) in sends.iter().enumerate() {
+        assert_eq!(send["data"]["data"]["metadata"]["delivery_sequence"], i + 1);
+    }
     assert_eq!(queued(&api).await?, vec![]);
     let proofs = api.accounts.proofs();
     assert_eq!(proofs.len(), 2, "one proof for each copy: {proofs:?}");

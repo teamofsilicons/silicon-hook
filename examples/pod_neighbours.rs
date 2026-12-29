@@ -317,6 +317,7 @@ struct Accepted {
 fn ting_router(ting: Ting) -> Router {
     Router::new()
         .route("/v1/tings", post(send))
+        .route("/v1/tings/batch", post(send_batch))
         .route("/v1/subscriptions", post(subscribe))
         .route("/v1/sent/query", post(receipt))
         .with_state(ting)
@@ -361,12 +362,56 @@ fn subject(token: &str) -> Option<String> {
     claims["sub"].as_str().map(ToOwned::to_owned)
 }
 
+#[derive(serde::Deserialize)]
+struct Batch {
+    // Check the actual bytes, including when an entry is retried alone.
+    tings: Vec<Box<serde_json::value::RawValue>>,
+}
+
+async fn send_batch(
+    State(ting): State<Ting>,
+    headers: HeaderMap,
+    Json(batch): Json<Batch>,
+) -> Response {
+    if !(1..=100).contains(&batch.tings.len()) {
+        return refusal(StatusCode::BAD_REQUEST, "invalid_input");
+    }
+    let mut results = Vec::new();
+    let mut delay = 0;
+    for item in batch.tings {
+        let (answer, mode) = send_one(&ting, &headers, item.get().as_bytes());
+        if mode.kind == ModeKind::Slow {
+            delay = delay.max(mode.delay_ms.unwrap_or(1000));
+        }
+        let status = answer.status().as_u16();
+        let bytes = axum::body::to_bytes(answer.into_body(), 65536)
+            .await
+            .unwrap_or_default();
+        let body: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+        results.push(if status == 202 {
+            json!({"status":status,"ting":body})
+        } else {
+            json!({"status":status,"error":body["error"]})
+        });
+    }
+    if delay > 0 {
+        tokio::time::sleep(Duration::from_millis(delay)).await;
+    }
+    Json(json!({"results":results})).into_response()
+}
+
 async fn send(State(ting): State<Ting>, headers: HeaderMap, raw: Bytes) -> Response {
-    let body: Value = serde_json::from_slice(&raw).unwrap_or_default();
+    let (response, mode) = send_one(&ting, &headers, &raw);
+    mode.wait().await;
+    response
+}
+
+fn send_one(ting: &Ting, headers: &HeaderMap, raw: &[u8]) -> (Response, Mode) {
+    let body: Value = serde_json::from_slice(raw).unwrap_or_default();
     let recipient = body["for"].as_str().unwrap_or_default().to_owned();
     let key = body["key"].as_str().unwrap_or_default().to_owned();
-    let digest = hex::encode(Sha256::digest(&raw));
-    let proof = ting.proof(&headers);
+    let digest = hex::encode(Sha256::digest(raw));
+    let proof = ting.proof(headers);
     let mode = ting.door.next(Some(&recipient));
     let (outcome, id, response) = if mode.kind == ModeKind::Failing {
         ("failed_on_purpose", None, mode.failure())
@@ -387,7 +432,7 @@ async fn send(State(ting): State<Ting>, headers: HeaderMap, raw: Bytes) -> Respo
             refusal(StatusCode::BAD_REQUEST, "invalid_input"),
         )
     } else {
-        accept(&ting, &key, &digest, &body)
+        accept(ting, &key, &digest, &body)
     };
     lock(&ting.record).sends.push(json!({
         "at": timestamp(), "key": key, "for": recipient, "type": body["type"],
@@ -395,8 +440,7 @@ async fn send(State(ting): State<Ting>, headers: HeaderMap, raw: Bytes) -> Respo
         "status": response.status().as_u16(), "body": body, "body_sha256": digest,
         "proof": proof,
     }));
-    mode.wait().await;
-    response
+    (response, mode)
 }
 
 /// Accepts a send once per key. The same key with another body is a conflict.
@@ -752,6 +796,8 @@ async fn change_mode(door: &Door, mode: Mode) -> Result<(), Unusable> {
 }
 
 async fn accounts_mode(State(control): State<Control>, Json(mode): Json<Mode>) -> Answer {
+    // Close the sign-out streams too, so graceful shutdown can finish.
+    control.accounts.set_down(mode.kind == ModeKind::Down);
     change_mode(&control.accounts_door, mode).await?;
     Ok(done())
 }

@@ -10,7 +10,7 @@ contract is [`openapi.yaml`](../../openapi.yaml). For a standalone frontend, sta
 Management, history and delivery operations use:
 
 ```text
-https://backend.hook.teamofsilicons.com/api/v3
+https://backend.hook.teamofsilicons.com/v1
 ```
 
 Each hook a Silicon creates has a public endpoint:
@@ -47,7 +47,9 @@ Hook answers with the highest shared major in the body (`service`,
 under `/api/v1/silicon/...` and `/api/v2/silicon/...` keeps working.
 [Contracts](../contracts.md) describes the lifecycle policy.
 
-Unprefixed paths below are relative to `/api/v3`.
+Unprefixed paths below are relative to `/v1`. The same operations also answer
+at `/api/v3` for installed clients. Both serve the v3 contract and accept the
+same v3 pin. `GET /health` returns plain `ok`. `GET /healthz` retains its JSON answer.
 
 ### Authentication
 
@@ -55,9 +57,13 @@ Unprefixed paths below are relative to `/api/v3`.
   `Authorization: Bearer <access token>`: a Silicon Accounts access token issued
   to Hook (an EdDSA JWT, audience `hook`, issuer the Silicon Accounts URL Hook
   trusts). [Sign in to Hook](../accounts/README.md) shows how Carbons and
-  Silicons get one. Hook verifies the signature, issuer, audience and expiry and checks
-  with Accounts on each protected request that the bearer is an active access token
-  issued to Hook. An interface sends `apps["hook"].access_token` with browser credentials omitted.
+  Silicons get one. Hook verifies the signature, issuer, audience and expiry.
+  Hook follows sign-outs and remembers Accounts' answers for history, delivery
+  status and the Silicon list. Without the feed a sign-out can take up to three
+  minutes to arrive. Sign-in status, keys (including the hook list), secrets,
+  access rights and all writes require a live check. When a required check fails
+  to reach Accounts, retry the `503` without clearing the session.
+  An interface sends `apps["hook"].access_token` with browser credentials omitted.
 - **Discovery.** `GET /auth/accounts` is public and returns Hook's `app_id`, the
   Silicon Accounts URL, the token's audience, issuer and key set URL, how to sign
   in, and whether delivery through Ting is on. `GET /auth/status` returns who the
@@ -101,13 +107,14 @@ activation express a desired state and need no key.
 
 ### Errors
 
-Errors use one envelope with the request correlation id:
+API errors include a next step and the request id. Provider replies omit the hint:
 
 ```json
 {
   "error": {
     "code": "invalid_signature",
     "message": "The request contains invalid data.",
+    "hint": "Check the request fields and headers against the API guide.",
     "request_id": "0198...",
     "details": "unknown function md5 at byte 0"
   }
@@ -175,8 +182,9 @@ Until it is stored, deliveries are withheld as unverified. Requires
 
 Lists a Silicon's hooks. Each item has `id`, `silicon: {uuid, id}`, `name`,
 `endpoint_url`, `endpoint_key`, `status`, the signature policy without secret
-material, `created_by: {uuid, kind, id}`, `last_received_at` (the last verified
-request), `last_blocked_at` and lifecycle timestamps. `include_deleted=true` adds
+material, `created_by: {uuid, kind, id}`, `last_received_at` (verified activity,
+updated at most once a minute for hooks without observers), `last_blocked_at`
+and lifecycle timestamps. `include_deleted=true` adds
 hooks inside their 45-day recovery window. A Silicon can keep at most 1,000 hooks
 including recoverable deleted ones.
 

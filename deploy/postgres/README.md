@@ -1,6 +1,6 @@
 # PostgreSQL runtime privileges
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 The migrator login owns schema changes. The API and worker must use distinct
 non-owner login roles. Create those logins through the platform secret manager.
@@ -13,8 +13,7 @@ is needed. It takes the names of the two logins from `HOOK_API_DATABASE_ROLE` an
 The program contains the file `grant-runtime.sql` and runs the plain SQL between
 its two `hook-server` lines, so the grants are written down only once.
 
-The older `hook-migrate` runs only the migrations. Apply the manifest afterwards
-as the schema owner:
+The owner can also reapply the grants directly:
 
 ```bash
 psql "$HOOK_MIGRATOR_DATABASE_URL" \

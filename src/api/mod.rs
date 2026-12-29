@@ -11,7 +11,6 @@ mod middleware;
 mod pages;
 mod places;
 mod routes;
-mod scope;
 mod state;
 mod subscriptions;
 mod version;

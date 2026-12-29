@@ -1,6 +1,6 @@
 # Scripts
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 ## What this is
 
@@ -11,14 +11,12 @@ machine, and checking it from end to end. Hook itself does not use them when it 
 | --- | --- |
 | `bundle-cli-docs.py` | Copies the guides into the CLI. `--check` fails when the copy is old. |
 | `dev-accounts.sh` | Runs Hook on this machine with a local Silicon Accounts (`dev_accounts.py`). |
-| `ting_stub.py` | Stands in for Ting and checks that Hook's proofs are real. |
+| `ting_stub.py` | Checks Hook's proofs and stands in for Ting, including batch sends. |
 | `e2e-accounts.sh` | Checks Hook from end to end with real tokens (`e2e_accounts/`). |
 | `e2e-interface.mjs` | Checks from a browser that a separate website can use Hook's API. |
-| `package-backend.py` | Packs the backend programs for `deploy/native/install.py`. |
 | `package-apps.sh` | Packs the CLI for Silicon Apps (`package_apps.py`, `../packaging`). |
 | `verify_native_apps_release.py` | Runs a packed CLI on the system it was built for. |
 | `deploy-docs.py` | Builds, checks and **publishes** the docs website. |
-| `accounts_uuid128.py` | Changes old account ids in a database to the 128-bit form, from a list. A one-time step. |
 
 ## How it works
 
@@ -52,4 +50,3 @@ git ignores.
 - `deploy-docs.py` changes the live docs website.
 - `e2e-interface.mjs` uses the live Hook unless `HOOK_INTERFACE_API` names another one. It
   creates one hook and deletes it at the end.
-- `accounts_uuid128.py` only shows what it would do until you tell it to apply the change.

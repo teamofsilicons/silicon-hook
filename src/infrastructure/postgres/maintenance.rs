@@ -1,6 +1,6 @@
 //! Bounded, fair retention and permanent-purge operations.
 
-use sqlx::{PgConnection, PgExecutor, Postgres, pool::PoolConnection};
+use sqlx::{PgExecutor, Postgres, pool::PoolConnection};
 
 use super::{
     MaintenanceBatch, MaintenanceTask, PostgresStore, StoreError, types::MaintenanceResult,
@@ -96,11 +96,6 @@ pub(crate) struct RetentionTurn {
 }
 
 impl RetentionTurn {
-    /// The connection that holds the lock.
-    pub(crate) fn connection(&mut self) -> &mut PgConnection {
-        &mut self.connection
-    }
-
     /// Runs one short transaction for one maintenance class.
     pub(crate) async fn run(
         &mut self,

@@ -68,7 +68,7 @@ services:
       HOOK_DATABASE_URL: postgres://silicon_hook_worker:silicon_hook_worker@postgres:5432/silicon_hook
       HOOK_MAINTENANCE_BATCH_SIZE: "1000"
       HOOK_MAINTENANCE_BATCHES_PER_CYCLE: "32"
-      HOOK_MAINTENANCE_INTERVAL_SECONDS: "5"
+      HOOK_MAINTENANCE_INTERVAL_SECONDS: "600"
     depends_on:
       migrate:
         condition: service_completed_successfully

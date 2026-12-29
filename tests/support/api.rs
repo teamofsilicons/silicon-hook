@@ -50,7 +50,7 @@ pub type Reply = (StatusCode, HeaderMap, Value);
 
 /// The running API and everything behind it.
 pub struct TestApi {
-    /// The complete HTTP router, exactly as `hook-api` serves it.
+    /// The complete HTTP router, exactly as `hook-server serve` serves it.
     pub router: axum::Router,
     /// The stub Silicon Accounts.
     pub accounts: StubAccounts,

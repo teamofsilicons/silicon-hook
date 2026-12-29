@@ -28,6 +28,9 @@ impl HookApplication {
     /// request joins the delivery stream and an unverified one is written to
     /// the blocked log and counted against the address.
     ///
+    /// A hook that changes between routing and saving is routed and verified
+    /// once more, so the sender gets the answer of the hook as it is now.
+    ///
     /// # Errors
     ///
     /// Returns not-found for unknown or inactive endpoints, a retired-endpoint
@@ -37,16 +40,43 @@ impl HookApplication {
         &self,
         command: ReceiveRequestCommand,
     ) -> Result<ReceiveOutcome, ApplicationError> {
-        let (hook, now) = match self
+        if let Some(outcome) = self.receive_once(command.clone()).await? {
+            return Ok(outcome);
+        }
+        self.receive_once(command)
+            .await?
+            .ok_or(ApplicationError::NotFound)
+    }
+
+    /// Returns `None`, with nothing saved, when the hook changed after routing.
+    async fn receive_once(
+        &self,
+        command: ReceiveRequestCommand,
+    ) -> Result<Option<ReceiveOutcome>, ApplicationError> {
+        let from_trusted_proxy = command.from_trusted_proxy;
+        let (hook, now, blocked, public_id, observed) = match self
             .store
-            .resolve_endpoint(&command.silicon_segment, &command.endpoint_key)
+            .route_sender(
+                &command.silicon_segment,
+                &command.endpoint_key,
+                (!from_trusted_proxy).then_some(command.remote_ip),
+            )
             .await
             .map_err(map_store_error)?
         {
             EndpointResolution::Active {
                 hook,
                 database_time: at,
-            } => (*hook, database_time(at)?),
+                blocked_until,
+                public_id,
+                observed,
+            } => (
+                *hook,
+                database_time(at)?,
+                blocked_until,
+                public_id,
+                observed,
+            ),
             EndpointResolution::Retired => return Err(ApplicationError::EndpointRetired),
             EndpointResolution::AccountDeleted => {
                 return Err(ApplicationError::refused(
@@ -59,8 +89,7 @@ impl HookApplication {
                 return Err(ApplicationError::NotFound);
             }
         };
-        let from_trusted_proxy = command.from_trusted_proxy;
-        if !from_trusted_proxy
+        if blocked.is_some()
             && let BlockCheck::BlockedUntil(until) = self
                 .store
                 .check_ip_block(hook.id(), command.remote_ip, now)
@@ -94,8 +123,11 @@ impl HookApplication {
         // From here on nobody needs the sender's own sign-in any more.
         let request = request.without_authorization();
         match verified {
-            Ok(()) => self.accept(hook, request).await,
-            Err(reason) => self.block(hook, request, reason, from_trusted_proxy).await,
+            Ok(()) => self.accept(hook, request, public_id, observed).await,
+            Err(reason) => self
+                .block(hook, request, reason, from_trusted_proxy)
+                .await
+                .map(Some),
         }
     }
 
@@ -130,23 +162,31 @@ impl HookApplication {
         &self,
         hook: Hook,
         request: CapturedRequest,
-    ) -> Result<ReceiveOutcome, ApplicationError> {
+        public_id: Option<String>,
+        observed: bool,
+    ) -> Result<Option<ReceiveOutcome>, ApplicationError> {
         // Delivery is queued only while Ting is configured and the hook belongs
         // to a Silicon Accounts Silicon (an IAM-era hook not linked yet has
         // nobody to address).
         let delivery = self.ting.as_ref().map(|_| EventDelivery {
             app_id: self.accounts.app_id().to_owned(),
         });
-        self.store
+        match self
+            .store
             .accept_event(AcceptEvent {
+                public_id,
+                observed,
                 delivery,
                 event_id: EventId::new(),
                 hook,
                 request,
             })
             .await
-            .map(ReceiveOutcome::Accepted)
-            .map_err(map_store_error)
+        {
+            Ok(event) => Ok(Some(ReceiveOutcome::Accepted(event))),
+            Err(StoreError::NotFound { entity: "hook" }) => Ok(None),
+            Err(error) => Err(map_store_error(error)),
+        }
     }
 
     async fn block(

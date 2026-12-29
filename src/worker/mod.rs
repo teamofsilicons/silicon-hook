@@ -21,22 +21,6 @@ use crate::{
 const MAX_MAINTENANCE_BATCH_SIZE: usize = 10_000;
 const MAX_MAINTENANCE_BATCHES_PER_CYCLE: u16 = 1_000;
 
-/// Runs the maintenance loop until graceful shutdown (the `hook-worker` program).
-///
-/// # Errors
-///
-/// Returns an error when PostgreSQL cannot start or is not ready for the worker,
-/// the loop terminates unexpectedly, or graceful shutdown exceeds its deadline.
-pub async fn run(settings: WorkerProcessSettings) -> anyhow::Result<()> {
-    let stop = StopSignal::listen().context("failed to listen for the stop signal")?;
-    let store = open(&settings).await?;
-    let readiness = Readiness::new(store.clone(), RuntimeDatabaseRole::Worker, LoginRule::Warn);
-    if let Err(reason) = readiness.check().await {
-        anyhow::bail!("worker PostgreSQL readiness check failed: {reason}");
-    }
-    work(settings, store, readiness, stop).await
-}
-
 /// Runs the maintenance loop and answers `/healthz` and `/readyz` on
 /// `HOOK_BIND_ADDR` (`hook-server worker`). It cleans up nothing until it is
 /// ready, and says in the log why it is not.

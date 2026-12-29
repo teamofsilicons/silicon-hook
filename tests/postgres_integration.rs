@@ -295,7 +295,7 @@ async fn migrations_apply_and_readiness_proves_the_schema_contract() -> Result<(
     assert!(version >= 160_000, "container must run PostgreSQL 16+");
     assert!(matches!(
         database.store.ready().await,
-        Err(StoreError::SchemaNotReady { ref reason }) if reason.contains("hook-migrate")
+        Err(StoreError::SchemaNotReady { ref reason }) if reason.contains("hook-server migrate")
     ));
 
     migrate(pool).await?;
@@ -1197,6 +1197,71 @@ async fn store_secret(
             request_id: None,
         })
         .await?)
+}
+
+#[tokio::test]
+async fn version_discovery_and_api_requests_leave_the_catalog_alone() -> Result<()> {
+    let Some(api) = support::api::TestApi::start().await? else {
+        return Ok(());
+    };
+    let pool = api.owner.pool();
+    let counters = || {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COALESCE(sum(request_count),0)::bigint FROM hook_private.contract_versions",
+        )
+        .fetch_one(pool)
+    };
+    let before = counters().await?;
+    for path in ["/api/version", "/api/v3/version", "/api/contracts"] {
+        assert_eq!(
+            api.call(http::Method::GET, path, None, None).await?.0,
+            http::StatusCode::OK
+        );
+    }
+    assert_eq!(counters().await?, before);
+    Ok(())
+}
+
+#[tokio::test]
+async fn concurrent_receipts_share_a_dense_stream_and_coalesce_activity() -> Result<()> {
+    let Some(database) = TestDatabase::start().await? else {
+        return Ok(());
+    };
+    let identity = FixtureIdentity::new()?;
+    let application = application(database.store.clone(), datetime!(2026-09-02 10:00 UTC))?;
+    let created = create_hook(
+        &application,
+        &identity,
+        "Stream",
+        SigningPatch {
+            required: Some(false),
+            ..SigningPatch::default()
+        },
+        "create-stream-0001",
+    )
+    .await?;
+    let key = created.hook.endpoint_key();
+    let first = receive(&application, &identity, key, vec![], b"{}", PROVIDER_IP).await?;
+    let ReceiveOutcome::Accepted(first) = first else {
+        bail!("expected acceptance")
+    };
+    let calls = (0..64).map(|_| receive(&application, &identity, key, vec![], b"{}", PROVIDER_IP));
+    let mut positions = Vec::new();
+    for outcome in futures::future::join_all(calls).await {
+        let ReceiveOutcome::Accepted(event) = outcome? else {
+            bail!("expected acceptance")
+        };
+        positions.push(event.delivery_sequence().get());
+    }
+    positions.sort_unstable();
+    assert_eq!(positions, (2..=65).collect::<Vec<_>>());
+    let saved: time::OffsetDateTime =
+        sqlx::query_scalar("SELECT last_received_at FROM hook.hooks WHERE id=$1")
+            .bind(created.hook.id().as_uuid())
+            .fetch_one(database.store.pool())
+            .await?;
+    assert_eq!(saved, first.received_at());
+    Ok(())
 }
 
 #[tokio::test]

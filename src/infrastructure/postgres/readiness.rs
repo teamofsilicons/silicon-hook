@@ -139,7 +139,7 @@ impl PostgresStore {
     pub async fn ready(&self) -> Result<(), StoreError> {
         let Some(applied) = applied_migrations(&mut *self.pool.acquire().await?).await? else {
             return Err(schema_not_ready(
-                "migration metadata table is missing; run hook-server migrate (or hook-migrate)",
+                "migration metadata table is missing; run hook-server migrate",
             ));
         };
         validate_migrations(&applied)?;
@@ -425,7 +425,7 @@ pub(super) fn validate_migrations(applied: &[AppliedMigration]) -> Result<(), St
         .collect::<Vec<_>>();
     if !missing_versions.is_empty() {
         return Err(schema_not_ready(format!(
-            "pending migration versions: {}; run hook-server migrate (or hook-migrate)",
+            "pending migration versions: {}; run hook-server migrate",
             missing_versions.join(", ")
         )));
     }

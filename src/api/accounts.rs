@@ -70,7 +70,7 @@ pub(super) async fn status(
     Extension(state): Extension<ApiState>,
     headers: HeaderMap,
 ) -> Result<(HeaderMap, Json<serde_json::Value>), AppError> {
-    let caller = auth::authenticate(&state, &headers).await?;
+    let caller = auth::authenticate(&state, &headers, auth::Check::Live).await?;
     Ok((
         secret_response_headers(),
         Json(serde_json::json!({
@@ -119,7 +119,7 @@ pub(super) async fn list_silicons(
     Extension(state): Extension<ApiState>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let caller = auth::authenticate(&state, &headers).await?;
+    let caller = auth::authenticate(&state, &headers, auth::Check::Read).await?;
     let silicons = state
         .application
         .accessible_silicons(&caller.actor)
@@ -185,7 +185,7 @@ pub(super) async fn access(
     Path(silicon): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let (_, context) = auth::authorize(&state, &headers, &silicon).await?;
+    let (_, context) = auth::authorize(&state, &headers, auth::Check::Live, &silicon).await?;
     let summary = state
         .application
         .access_summary(&context)
@@ -235,7 +235,7 @@ pub(super) async fn grant(
             "level must be `view` (read hooks, events and blocked requests) or `manage` (also create and change hooks)",
         )
     })?;
-    let (_, context) = auth::authorize(&state, &headers, &silicon).await?;
+    let (_, context) = auth::authorize(&state, &headers, auth::Check::Live, &silicon).await?;
     let request_id = request_context::current_request_id();
     let (grant, grantee) = state
         .application
@@ -263,7 +263,7 @@ pub(super) async fn revoke(
     body: Bytes,
 ) -> Result<StatusCode, AppError> {
     require_empty_body(&body)?;
-    let caller = auth::authenticate(&state, &headers).await?;
+    let caller = auth::authenticate(&state, &headers, auth::Check::Live).await?;
     let request_id = request_context::current_request_id();
     state
         .application
@@ -287,7 +287,7 @@ pub(super) async fn allow_list(
     Path(silicon): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let (_, context) = auth::authorize(&state, &headers, &silicon).await?;
+    let (_, context) = auth::authorize(&state, &headers, auth::Check::Live, &silicon).await?;
     let (entries, accounts) = state
         .application
         .allow_list(&context)
@@ -307,7 +307,7 @@ pub(super) async fn allow(
     body: Bytes,
 ) -> Result<Json<serde_json::Value>, AppError> {
     require_empty_body(&body)?;
-    let (_, context) = auth::authorize(&state, &headers, &silicon).await?;
+    let (_, context) = auth::authorize(&state, &headers, auth::Check::Live, &silicon).await?;
     let request_id = request_context::current_request_id();
     let (entry, record) = state
         .application
@@ -325,7 +325,7 @@ pub(super) async fn disallow(
     body: Bytes,
 ) -> Result<StatusCode, AppError> {
     require_empty_body(&body)?;
-    let (_, context) = auth::authorize(&state, &headers, &silicon).await?;
+    let (_, context) = auth::authorize(&state, &headers, auth::Check::Live, &silicon).await?;
     let request_id = request_context::current_request_id();
     state
         .application
@@ -345,7 +345,7 @@ pub(super) async fn connect_accounts_hook(
 ) -> Result<Json<serde_json::Value>, AppError> {
     require_empty_body(&body)?;
     let idempotency_key = extractors::idempotency_key(&headers)?;
-    let (_, context) = auth::authorize(&state, &headers, &silicon).await?;
+    let (_, context) = auth::authorize(&state, &headers, auth::Check::Live, &silicon).await?;
     let hook = state
         .application
         .prepare_accounts_hook(ConnectAccountsHookCommand {

@@ -1,6 +1,6 @@
 # Hook as pods
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 ## What this is
 
@@ -12,7 +12,7 @@ of them can stop at any moment. The infrastructure starts them from two files:
 | [../../Dockerfile](../../Dockerfile) | How the image is built. It holds one program, `/server`, and no shell. |
 | [../pod.yaml](../pod.yaml) | What the copies need: programs, settings, secrets, sizes. |
 
-The files here prove that it works. Nothing has been deployed yet.
+These checks exercise the image used by the running pods.
 
 | File | What it does |
 | --- | --- |
@@ -30,11 +30,12 @@ The image has one program with three commands:
 | `/server serve` | The API, and sending accepted events to Ting | api |
 | `/server worker` | Deletes what is past its keeping time | worker |
 | `/server migrate` | Runs once before an update: database changes, then the rights of the two logins above | migrator |
+| `/server link-identities --file mapping.csv --dry-run` | Review the one-time mapping before applying it without `--dry-run` | migrator |
 
 A copy keeps nothing for itself. Everything is in PostgreSQL:
 
-- **Sending to Ting.** A copy reserves one event for three minutes, sends it, and writes down that it
-  arrived. No other copy takes a reserved event. If a copy dies in between, another one sends the
+- **Sending to Ting.** A copy reserves up to 100 sends for 90 seconds, sends them, and writes down
+  each confirmation. No other copy takes a reserved event. If a copy dies in between, another one sends the
   event again with the same key, and Ting recognizes it.
 - **Cleaning up.** One worker at a time holds a lock on its database connection. If it dies, the
   database ends the connection and the lock is free again.
@@ -44,7 +45,7 @@ A copy keeps nothing for itself. Everything is in PostgreSQL:
 - **Proofs for Ting.** Each copy gets its own from Accounts. They don't end each other.
 
 In memory there are only copies of things kept elsewhere: Accounts' public keys, the proof for Ting,
-and sign-ins that Accounts has already called ended.
+and recent sign-in checks. Each copy listens for sign-outs.
 
 ### The three database logins
 
@@ -91,8 +92,9 @@ bash deploy/pods/test.sh hook
 It needs Docker, `python3` and `openssl`. It starts PostgreSQL 18, made-up stand-ins for Accounts and
 Ting (`examples/pod_neighbours.rs`) and the copies, each with a read-only disk, 256 MB of memory and only
 the settings that `pod.yaml` names. It prints one line for each check and removes everything at the end.
-It ends with 0 only if every check ran and passed. One check kills both copies in the middle of a send and
-waits three minutes until the send is free again. Every pull request runs it on GitHub.
+It ends with 0 only if every check ran and passed. One check kills the accepting copy while Ting is
+away and requires the survivor to deliver before restarting it. Another kills both copies during a send and
+waits for the 90-second lease to expire. Every pull request runs it on GitHub.
 
 `GET /api/version` names the commit that was given to the build. In a pull request that is GitHub's test
 merge, on `main` the real commit. Without the argument it says `unknown`.
@@ -160,8 +162,8 @@ deletes old records on its own, so start it only on a copy that may lose them.
 - `migrate` of an older version leaves a newer database alone, its rights included.
 - Hook 1.1.4 and older are not ready with a database that has migration 22 or later. Going back that
   far needs the database it had before.
-- Each copy drains the currently due sends on every `HOOK_TING_POLL_MILLISECONDS` check (one second by
-  default). PostgreSQL leases keep several copies from sending one event twice.
+- Each copy sends on commit and scans for missed work every 30 seconds by default.
+  PostgreSQL leases serialize batches per Silicon. Retries keep the same producer keys.
 - `/readyz` checks everything until it is right once. After that it only asks whether the database
   answers. It never asks Accounts or Ting.
 - If the load balancer needs longer than 5 seconds to notice a stopping copy, raise
