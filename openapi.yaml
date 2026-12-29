@@ -15,7 +15,9 @@ info:
     a Silicon Accounts access token issued to Hook (an EdDSA JWT whose audience is
     Hook's app id, `hook`). `GET /api/v3/auth/accounts` says where to get one. Interfaces send
     `apps["hook"].access_token` with browser credentials omitted. Every protected
-    call requires Accounts to confirm an active access token issued to Hook.
+    call requires an active access token issued to Hook. Hook remembers ordinary
+    read checks and follows sign-outs. Changes, keys, access rights and sign-in
+    status always require a live check.
     See the [interface guide](https://docs.hook.teamofsilicons.com/interfaces/).
 
     **Who can do what.** Hooks belong to a Silicon. The Silicon itself and its

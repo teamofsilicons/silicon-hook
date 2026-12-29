@@ -46,6 +46,8 @@ pub struct StubAccount {
 
 #[derive(Default)]
 struct StubState {
+    listeners: Vec<tokio::sync::mpsc::UnboundedSender<String>>,
+    sign_outs: usize,
     accounts: HashMap<String, StubAccount>,
     inactive_tokens: HashSet<String>,
     introspection_override: Option<Value>,
@@ -110,6 +112,8 @@ impl StubAccounts {
             .route("/v1/accounts/by-id/{id}", get(lookup_by_id))
             .route("/v1/accounts/{uuid}", get(lookup))
             .route("/v1/oauth/introspect", post(introspect))
+            .route("/v1/events/stream", get(sign_out_feed))
+            .route("/v1/events/ack", post(|| async { StatusCode::NO_CONTENT }))
             .route("/v1/proofs/app-verification", post(app_verification))
             .route("/v1/proofs/user-verification", post(user_verification))
             .route("/v1/proofs/refresh", post(refresh_proof))
@@ -193,6 +197,17 @@ impl StubAccounts {
                 account.deleted = true;
             }
         });
+    }
+
+    /// Announces a sign-out to the connected checkers.
+    pub fn announce_sign_out(&self, uuid: &str) -> usize {
+        self.with_state(|s| {
+            s.sign_outs += 1;
+            let data = json!({"account_uuid":uuid});
+            let frame = format!("event: signed_out\ndata: {data}\nid: {}\n\n", s.sign_outs);
+            s.listeners.retain(|tx| tx.send(frame.clone()).is_ok());
+            s.listeners.len()
+        })
     }
 
     /// Makes introspection answer `active: false` for a token.
@@ -403,6 +418,26 @@ async fn lookup_by_id(
         );
     }
     find(&state, |_, account| account.id == id && !account.deleted)
+}
+
+async fn sign_out_feed(State(state): State<Arc<Mutex<StubState>>>) -> Response {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    if let Ok(mut s) = state.lock() {
+        let _ = tx.send(format!(
+            "event: reset\ndata: {{}}\nid: {}\n\nevent: ready\ndata: {{}}\n\n",
+            s.sign_outs
+        ));
+        s.listeners.push(tx);
+    }
+    let frames = futures::stream::unfold(rx, |mut rx| async move {
+        let frame = rx.recv().await?;
+        Some((Ok::<_, std::convert::Infallible>(frame), rx))
+    });
+    (
+        [("content-type", "text/event-stream")],
+        axum::body::Body::from_stream(frames),
+    )
+        .into_response()
 }
 
 async fn introspect(

@@ -84,7 +84,7 @@ pub(super) async fn list_hooks(
     headers: HeaderMap,
 ) -> Result<Json<HookPageResponse>, AppError> {
     let Query(query) = query.map_err(|_| AppError::validation("invalid_query"))?;
-    let (_, authorization) = auth::authorize(&state, &headers, &silicon).await?;
+    let (_, authorization) = auth::authorize(&state, &headers, auth::Check::Live, &silicon).await?;
     let hooks = state
         .application
         .list_hooks(&authorization, query.include_deleted)
@@ -114,7 +114,7 @@ pub(super) async fn create_hook(
         .transpose()?
         .unwrap_or_default();
     // Creation returns a signing secret once: confirm the session is live.
-    let (_, authorization) = auth::authorize(&state, &headers, &silicon).await?;
+    let (_, authorization) = auth::authorize(&state, &headers, auth::Check::Live, &silicon).await?;
     let result = state
         .application
         .create_hook(CreateHookCommand {
@@ -140,7 +140,7 @@ pub(super) async fn get_hook(
     headers: HeaderMap,
 ) -> Result<Json<HookResponse>, AppError> {
     let hook_id = parse_hook_id(&hook_id)?;
-    let (_, authorization) = auth::authorize(&state, &headers, &silicon).await?;
+    let (_, authorization) = auth::authorize(&state, &headers, auth::Check::Live, &silicon).await?;
     let hook = state
         .application
         .get_hook(&authorization, hook_id)
@@ -179,7 +179,7 @@ pub(super) async fn update_hook(
     if patch.enabled.is_none() && !patch.changes_metadata() {
         return Err(AppError::validation("empty_update"));
     }
-    let (_, authorization) = auth::authorize(&state, &headers, &silicon).await?;
+    let (_, authorization) = auth::authorize(&state, &headers, auth::Check::Live, &silicon).await?;
     let hook = state
         .application
         .update_hook(UpdateHookCommand {
@@ -201,7 +201,7 @@ pub(super) async fn delete_hook(
 ) -> Result<StatusCode, AppError> {
     require_empty_body(&body)?;
     let hook_id = parse_hook_id(&hook_id)?;
-    let (_, authorization) = auth::authorize(&state, &headers, &silicon).await?;
+    let (_, authorization) = auth::authorize(&state, &headers, auth::Check::Live, &silicon).await?;
     state
         .application
         .delete_hook(DeleteHookCommand {
@@ -222,7 +222,7 @@ pub(super) async fn set_hooks_enabled(
 ) -> Result<Json<HookPageResponse>, AppError> {
     extractors::require_json(&headers)?;
     let request: SetHooksEnabledRequest = parse_json(&body)?;
-    let (_, authorization) = auth::authorize(&state, &headers, &silicon).await?;
+    let (_, authorization) = auth::authorize(&state, &headers, auth::Check::Live, &silicon).await?;
     let hooks = state
         .application
         .set_hooks_enabled(SetHooksEnabledCommand {
@@ -247,7 +247,7 @@ pub(super) async fn restore_hook(
     require_empty_body(&body)?;
     let hook_id = parse_hook_id(&hook_id)?;
     let idempotency_key = extractors::idempotency_key(&headers)?;
-    let (_, authorization) = auth::authorize(&state, &headers, &silicon).await?;
+    let (_, authorization) = auth::authorize(&state, &headers, auth::Check::Live, &silicon).await?;
     let hook = state
         .application
         .restore_hook(HookMutationCommand {
@@ -268,7 +268,7 @@ pub(super) async fn rotate_hook_secret(
     require_empty_body(&body)?;
     let hook_id = parse_hook_id(&hook_id)?;
     let idempotency_key = extractors::idempotency_key(&headers)?;
-    let (_, authorization) = auth::authorize(&state, &headers, &silicon).await?;
+    let (_, authorization) = auth::authorize(&state, &headers, auth::Check::Live, &silicon).await?;
     let result = state
         .application
         .rotate_hook_secret(HookMutationCommand {
@@ -298,7 +298,7 @@ pub(super) async fn rotate_hook_endpoint(
     let hook_id = parse_hook_id(&hook_id)?;
     let idempotency_key = extractors::idempotency_key(&headers)?;
     // Rotation retires a URL providers may hold: confirm the session.
-    let (_, authorization) = auth::authorize(&state, &headers, &silicon).await?;
+    let (_, authorization) = auth::authorize(&state, &headers, auth::Check::Live, &silicon).await?;
     let hook = state
         .application
         .rotate_hook_endpoint(HookMutationCommand {
@@ -400,7 +400,8 @@ pub(super) async fn get_event(
     let event_id: EventId = event_id
         .parse()
         .map_err(|_| AppError::validation("invalid_event_id"))?;
-    let (caller, authorization) = auth::authorize(&state, &headers, &silicon).await?;
+    let (caller, authorization) =
+        auth::authorize(&state, &headers, auth::Check::Read, &silicon).await?;
     let room = state.pages.room(caller.actor.uuid(), &working).await?;
     let event = state
         .application
@@ -424,7 +425,8 @@ async fn history_command(
     if hook_id.is_some() && query.hook_id.is_some_and(|filter| Some(filter) != hook_id) {
         return Err(AppError::validation("invalid_hook_id"));
     }
-    let (caller, authorization) = auth::authorize(state, headers, silicon).await?;
+    let (caller, authorization) =
+        auth::authorize(state, headers, auth::Check::Read, silicon).await?;
     let room = state.pages.room(caller.actor.uuid(), working).await?;
     let command = ListHistoryCommand {
         authorization,

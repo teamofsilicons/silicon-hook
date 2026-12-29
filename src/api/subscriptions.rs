@@ -51,7 +51,7 @@ pub(super) async fn get(
     Path(silicon): Path<String>,
     headers: HeaderMap,
 ) -> Result<(HeaderMap, Json<SubscriptionResponse>), AppError> {
-    let (_, context) = auth::authorize(&state, &headers, &silicon).await?;
+    let (_, context) = auth::authorize(&state, &headers, auth::Check::Live, &silicon).await?;
     require_observer(&context)?;
     let subscription = subscriptions::get(
         state.application.store(),
@@ -78,7 +78,7 @@ pub(super) async fn subscribe(
     body: Bytes,
 ) -> Result<(HeaderMap, Json<SubscriptionResponse>), AppError> {
     require_empty_body(&body)?;
-    let (caller, context) = auth::authorize(&state, &headers, &silicon).await?;
+    let (caller, context) = auth::authorize(&state, &headers, auth::Check::Live, &silicon).await?;
     require_observer(&context)?;
     let ting = delivery(&state)?;
     let recipient = TingRecipient {
@@ -113,7 +113,7 @@ pub(super) async fn unsubscribe(
     body: Bytes,
 ) -> Result<StatusCode, AppError> {
     require_empty_body(&body)?;
-    let caller = auth::authenticate(&state, &headers).await?;
+    let caller = auth::authenticate(&state, &headers, auth::Check::Live).await?;
     let silicon = state
         .application
         .resolve_silicon(&silicon)

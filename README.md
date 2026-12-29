@@ -1,6 +1,6 @@
 # Silicon Hook
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 Silicon Hook gives every Silicon its own signed webhook endpoints. A provider
 such as GitHub, Stripe or Silicon Accounts posts to an endpoint, Hook verifies
@@ -142,7 +142,9 @@ One Rust modular monolith with independently scalable processes:
 
 Every API call carries a Silicon Accounts access token issued to Hook (audience
 `hook`), verified against Silicon Accounts' published keys and confirmed active
-through app-token introspection on every protected request. Interfaces use the
+through app-token introspection. Hook follows sign-outs and remembers ordinary
+read checks. Sign-in status, keys, secrets, access rights and changes use a
+live check. Interfaces use the
 [standalone API guide](docs/interfaces/README.md). The official `silicon-accounts-client` crate does both.
 PostgreSQL is authoritative: hooks, encrypted secrets, request logs, delivery
 sequences, pending publications, grants, allow-lists, the account cache and

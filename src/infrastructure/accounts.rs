@@ -3,22 +3,20 @@
 //!
 //! Access tokens are verified locally against a cached JWKS that is fetched
 //! again (at most once every [`JWKS_REFETCH_INTERVAL`]) when a token names a
-//! key the cache does not hold. Every accepted bearer must also pass live
-//! app-token introspection. Only inactive answers are cached.
+//! key the cache does not hold. `TokenChecker` follows sign-outs and remembers
+//! introspection answers for ordinary reads.
 
 use std::{
-    collections::HashMap,
     fmt,
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
 use secrecy::{ExposeSecret as _, SecretString};
-use sha2::{Digest as _, Sha256};
 use silicon_accounts_client::{
     AccountSummary, AccountsClient, Claims, DEFAULT_WEBHOOK_TOLERANCE, Error as ClientError,
-    IssueAppVerification, IssueUserVerification, IssuedProof, Jwks, TokenError, VerifyOptions,
-    WebhookError, WebhookEvent, verify_access_token, verify_and_parse_webhook,
+    IssueAppVerification, IssueUserVerification, IssuedProof, Jwks, TokenChecker, TokenError,
+    VerifyOptions, WebhookError, WebhookEvent, verify_access_token, verify_and_parse_webhook,
 };
 use tokio::sync::RwLock;
 
@@ -28,17 +26,11 @@ use crate::config::AccountsSettings;
 /// rotated key is picked up at once, while tokens with made-up key ids cannot
 /// make Hook fetch the key set more than once a second.
 pub const JWKS_REFETCH_INTERVAL: Duration = Duration::from_secs(1);
-/// How long a token Silicon Accounts called inactive is refused without
-/// asking again (a revoked token never becomes active, and access tokens live
-/// 30 minutes). An active answer is never reused: the routes that introspect
-/// must see a sign-out at once.
-pub const INACTIVE_TOKEN_MEMORY: Duration = Duration::from_mins(30);
 /// Account lookups all copies of Hook together make per minute at most. Silicon
 /// Accounts allows one app 600 in a minute. The count is kept in PostgreSQL and
 /// starts again every minute, so the worst sixty seconds (the end of one count
 /// and the start of the next) hold twice this number, which is that limit.
 pub const LOOKUPS_PER_MINUTE: u32 = 300;
-const MAX_REMEMBERED_INACTIVE_TOKENS: usize = 10_000;
 
 /// Why an access token was refused, with a message that says what to do.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -148,12 +140,12 @@ struct Inner {
     webhook_secrets: Vec<SecretString>,
     jwks: RwLock<JwksState>,
     jwks_fetch: tokio::sync::Mutex<()>,
-    inactive_tokens: Mutex<HashMap<[u8; 32], Instant>>,
 }
 
 #[derive(Default)]
 struct JwksState {
     keys: Arc<Jwks>,
+    checker: Option<TokenChecker>,
     fetched_at: Option<Instant>,
 }
 
@@ -191,7 +183,6 @@ impl AccountsGateway {
                 webhook_secrets: settings.webhook_secrets.clone(),
                 jwks: RwLock::new(JwksState::default()),
                 jwks_fetch: tokio::sync::Mutex::new(()),
-                inactive_tokens: Mutex::new(HashMap::new()),
             }),
         })
     }
@@ -289,41 +280,41 @@ impl AccountsGateway {
             ))
         })?);
         let mut state = self.inner.jwks.write().await;
+        // Rotate both key caches together. The checker has its own, longer
+        // refresh floor; a newly published key must work on first sight.
+        state.checker = Some(TokenChecker::new(
+            self.inner.client.clone(),
+            self.app_id(),
+            self.inner.app_secret.expose_secret(),
+        ));
         state.keys = Arc::clone(&keys);
         state.fetched_at = Some(Instant::now());
         Ok(keys)
     }
 
-    /// Asks Silicon Accounts whether a token is still active, so a sign-out
-    /// is seen at once. Only inactive answers are remembered (for
-    /// [`INACTIVE_TOKEN_MEMORY`]).
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when Accounts cannot answer.
-    pub async fn introspect_active(&self, token: &str) -> Result<bool, AccountsError> {
-        let digest: [u8; 32] = Sha256::digest(token.as_bytes()).into();
-        if let Ok(remembered) = self.inner.inactive_tokens.lock()
-            && remembered
-                .get(&digest)
-                .is_some_and(|at| at.elapsed() < INACTIVE_TOKEN_MEMORY)
-        {
-            return Ok(false);
-        }
-        let answer = self.app().introspect(token).await?;
-        let active = answer.active
+    pub(crate) async fn active(
+        &self,
+        token: &str,
+        subject: &str,
+        live: bool,
+    ) -> Result<bool, AccountsError> {
+        let checker = self
+            .inner
+            .jwks
+            .read()
+            .await
+            .checker
+            .clone()
+            .ok_or_else(|| AccountsError::Unavailable("Signing keys unavailable".into()))?;
+        let answer = if live {
+            checker.check_live(token).await?
+        } else {
+            checker.check(token).await?
+        };
+        Ok(answer.active
+            && answer.sub.as_deref() == Some(subject)
             && answer.token_type.as_deref() == Some("access_token")
-            && answer.client_id.as_deref() == Some(self.app_id());
-        if !active && let Ok(mut remembered) = self.inner.inactive_tokens.lock() {
-            if remembered.len() >= MAX_REMEMBERED_INACTIVE_TOKENS {
-                remembered.retain(|_, at| at.elapsed() < INACTIVE_TOKEN_MEMORY);
-                if remembered.len() >= MAX_REMEMBERED_INACTIVE_TOKENS {
-                    remembered.clear();
-                }
-            }
-            remembered.insert(digest, Instant::now());
-        }
-        Ok(active)
+            && answer.client_id.as_deref() == Some(self.app_id()))
     }
 
     /// Looks an account up by uuid.

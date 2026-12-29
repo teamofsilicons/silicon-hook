@@ -55,9 +55,13 @@ Unprefixed paths below are relative to `/api/v3`.
   `Authorization: Bearer <access token>`: a Silicon Accounts access token issued
   to Hook (an EdDSA JWT, audience `hook`, issuer the Silicon Accounts URL Hook
   trusts). [Sign in to Hook](../accounts/README.md) shows how Carbons and
-  Silicons get one. Hook verifies the signature, issuer, audience and expiry and checks
-  with Accounts on each protected request that the bearer is an active access token
-  issued to Hook. An interface sends `apps["hook"].access_token` with browser credentials omitted.
+  Silicons get one. Hook verifies the signature, issuer, audience and expiry.
+  Hook follows sign-outs and remembers Accounts' answers for history, delivery
+  status and the Silicon list. Without the feed a sign-out can take up to three
+  minutes to arrive. Sign-in status, keys (including the hook list), secrets,
+  access rights and all writes require a live check. When a required check fails
+  to reach Accounts, retry the `503` without clearing the session.
+  An interface sends `apps["hook"].access_token` with browser credentials omitted.
 - **Discovery.** `GET /auth/accounts` is public and returns Hook's `app_id`, the
   Silicon Accounts URL, the token's audience, issuer and key set URL, how to sign
   in, and whether delivery through Ting is on. `GET /auth/status` returns who the

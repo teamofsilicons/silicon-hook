@@ -38,7 +38,8 @@ and the server also serves it at `/api/openapi.yaml`.
 **Somebody calls the API** at `/api/v3/...`:
 
 1. `api/auth.rs` reads the access token. `infrastructure/accounts.rs` checks its signature
-   and asks Silicon Accounts whether it is still active.
+   and uses Accounts' `TokenChecker` to hear sign-outs. Changes, keys, access
+   rights and sign-in status use `check_live`.
 2. `application/access.rs` decides whether the caller may open that Silicon's hooks: the
    Silicon itself, its custodian, or an account with a `view` or `manage` grant.
 3. `application/hooks.rs`, `history.rs` and `sharing.rs` do the work. The SQL is in
@@ -107,7 +108,8 @@ can be restored for 45 days.
 
 - A webhook with a bad signature also gets `200`. It is kept apart and never delivered.
 - The key in the URL picks the hook. The Silicon's id in the URL may be an older one.
-- API calls need Silicon Accounts to be up. Receiving webhooks does not.
+- A cached ordinary read can work while Accounts is down. A required live check
+  answers 503. Receiving webhooks never needs Accounts.
 - `/readyz` fails when a database permission is missing. `hook-server migrate` gives the
   permissions itself. After the older `hook-migrate`, run
   [grant-runtime.sql](../deploy/postgres/README.md) again.

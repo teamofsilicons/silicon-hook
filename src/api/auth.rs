@@ -19,14 +19,21 @@ pub(super) struct Authenticated {
     pub(super) token: SecretString,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Check {
+    Read,
+    Live,
+}
+
 pub(super) async fn authenticate(
     state: &ApiState,
     headers: &HeaderMap,
+    check: Check,
 ) -> Result<Authenticated, AppError> {
     let token = extractors::bearer_token(headers)?;
     let actor = state
         .application
-        .authenticate(token.expose_secret())
+        .authenticate(token.expose_secret(), matches!(check, Check::Live))
         .await
         .map_err(map_application_error)?;
     Ok(Authenticated { actor, token })
@@ -37,9 +44,10 @@ pub(super) async fn authenticate(
 pub(super) async fn authorize(
     state: &ApiState,
     headers: &HeaderMap,
+    check: Check,
     silicon: &str,
 ) -> Result<(Authenticated, AuthorizationContext), AppError> {
-    let caller = authenticate(state, headers).await?;
+    let caller = authenticate(state, headers, check).await?;
     let context = state
         .application
         .authorize_silicon(&caller.actor, silicon)
