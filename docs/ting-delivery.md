@@ -59,7 +59,9 @@ request per send.
    at retry time and every 30 seconds by default. A dead copy's leases expire
    after 90 seconds. Up to four calls run together. Each Silicon has one sender
    at a time, in sequence order. Ting accepts up to 100 entries per batch and
-   answers each separately. A refused entry waits for its own retry.
+   answers each separately. A refused entry waits for its own retry. If the
+   connection breaks before the answer, that Silicon retries the uncertain
+   sends first. Other Silicons can continue.
    The publisher sends each queued notification with a valid proof, retrying with
    the same bytes and the same producer key
    (`hook:{event id}:{sha256(recipient uuid)}`) until Ting confirms it stored the

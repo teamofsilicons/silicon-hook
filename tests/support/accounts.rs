@@ -236,7 +236,12 @@ impl StubAccounts {
     /// Makes the key set and introspection answer 503, as when Silicon
     /// Accounts is down.
     pub fn set_down(&self, down: bool) {
-        self.with_state(|state| state.down = down);
+        self.with_state(|state| {
+            state.down = down;
+            if down {
+                state.listeners.clear();
+            }
+        });
     }
 
     /// Introspection requests served so far.
@@ -423,6 +428,9 @@ async fn lookup_by_id(
 async fn sign_out_feed(State(state): State<Arc<Mutex<StubState>>>) -> Response {
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     if let Ok(mut s) = state.lock() {
+        if s.down {
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
         let _ = tx.send(format!(
             "event: reset\ndata: {{}}\nid: {}\n\nevent: ready\ndata: {{}}\n\n",
             s.sign_outs

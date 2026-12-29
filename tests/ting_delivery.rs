@@ -504,6 +504,33 @@ fn keys(sends: &[(String, Value)]) -> HashSet<String> {
 }
 
 #[tokio::test]
+async fn an_uncertain_send_keeps_its_place_until_retry() -> Result<()> {
+    let ting = StubTing::start().await?;
+    let Some(api) = TestApi::start_with_ting(Some(&ting.url)).await? else {
+        return Ok(());
+    };
+    let (cos, _, _) = setup(&api);
+    deliver_many(&api, &cos, 2).await?;
+    sqlx::query(
+        "UPDATE hook_private.ting_outbox SET last_error_code='transport_unavailable',
+        next_attempt_at=now()+interval '1 minute' WHERE event_id IN
+        (SELECT id FROM hook.events WHERE delivery_sequence=1)",
+    )
+    .execute(api.owner.pool())
+    .await?;
+    let publisher = another_copy(&api, &ting)?;
+    assert!(!publisher.publish_one().await?);
+    assert_eq!(ting.calls("send").len(), 0);
+    sqlx::query("UPDATE hook_private.ting_outbox SET next_attempt_at=now()")
+        .execute(api.owner.pool())
+        .await?;
+    assert!(publisher.publish_one().await?);
+    let first = &ting.calls("send")[0].1;
+    assert_eq!(first["data"]["data"]["metadata"]["delivery_sequence"], 1);
+    Ok(())
+}
+
+#[tokio::test]
 async fn two_copies_send_every_event_exactly_once_with_their_own_proofs() -> Result<()> {
     let ting = StubTing::start().await?;
     let Some(api) = TestApi::start_with_ting(Some(&ting.url)).await? else {

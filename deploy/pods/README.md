@@ -92,7 +92,8 @@ bash deploy/pods/test.sh hook
 It needs Docker, `python3` and `openssl`. It starts PostgreSQL 18, made-up stand-ins for Accounts and
 Ting (`examples/pod_neighbours.rs`) and the copies, each with a read-only disk, 256 MB of memory and only
 the settings that `pod.yaml` names. It prints one line for each check and removes everything at the end.
-It ends with 0 only if every check ran and passed. One check kills both copies in the middle of a send and
+It ends with 0 only if every check ran and passed. One check kills the accepting copy while Ting is
+away and requires the survivor to deliver before restarting it. Another kills both copies during a send and
 waits for the 90-second lease to expire. Every pull request runs it on GitHub.
 
 `GET /api/version` names the commit that was given to the build. In a pull request that is GitHub's test

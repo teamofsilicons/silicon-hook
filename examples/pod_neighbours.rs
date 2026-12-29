@@ -362,21 +362,24 @@ fn subject(token: &str) -> Option<String> {
     claims["sub"].as_str().map(ToOwned::to_owned)
 }
 
+#[derive(serde::Deserialize)]
+struct Batch {
+    // Check the actual bytes, including when an entry is retried alone.
+    tings: Vec<Box<serde_json::value::RawValue>>,
+}
+
 async fn send_batch(
     State(ting): State<Ting>,
     headers: HeaderMap,
-    Json(batch): Json<Value>,
+    Json(batch): Json<Batch>,
 ) -> Response {
-    let Some(items) = batch["tings"]
-        .as_array()
-        .filter(|v| (1..=100).contains(&v.len()))
-    else {
+    if !(1..=100).contains(&batch.tings.len()) {
         return refusal(StatusCode::BAD_REQUEST, "invalid_input");
-    };
+    }
     let mut results = Vec::new();
     let mut delay = 0;
-    for item in items {
-        let (answer, mode) = send_one(&ting, &headers, item.to_string().as_bytes());
+    for item in batch.tings {
+        let (answer, mode) = send_one(&ting, &headers, item.get().as_bytes());
         if mode.kind == ModeKind::Slow {
             delay = delay.max(mode.delay_ms.unwrap_or(1000));
         }
@@ -793,6 +796,8 @@ async fn change_mode(door: &Door, mode: Mode) -> Result<(), Unusable> {
 }
 
 async fn accounts_mode(State(control): State<Control>, Json(mode): Json<Mode>) -> Answer {
+    // Close the sign-out streams too, so graceful shutdown can finish.
+    control.accounts.set_down(mode.kind == ModeKind::Down);
     change_mode(&control.accounts_door, mode).await?;
     Ok(done())
 }

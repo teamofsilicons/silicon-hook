@@ -287,6 +287,8 @@ impl PostgresStore {
             })?;
         // Select whole streams, not individual unlocked rows. A second copy
         // must not skip the front of a stream while the first is claiming it.
+        // After an unknown network outcome retry the same keys first. An
+        // explicit refusal, in contrast, only delays the refused entry.
         let candidates = sqlx::query_scalar::<_, String>(
             "SELECT s.silicon_id FROM hook_private.ting_outbox s
              JOIN hook.events e ON e.id=s.event_id JOIN hook.hooks h ON h.id=e.hook_id
@@ -295,6 +297,8 @@ impl PostgresStore {
              GROUP BY s.silicon_id
              HAVING min(s.next_attempt_at) <= statement_timestamp()
                 AND coalesce(max(s.lease_until), '-infinity') <= statement_timestamp()
+                AND count(*) FILTER (WHERE s.last_error_code='transport_unavailable'
+                     AND s.next_attempt_at > statement_timestamp()) = 0
              ORDER BY min(s.next_attempt_at) LIMIT 64",
         )
         .fetch_all(&self.pool)
@@ -320,10 +324,13 @@ impl PostgresStore {
                  JOIN hook.events e ON e.id=s.event_id JOIN hook.hooks h ON h.id=e.hook_id
                  WHERE s.silicon_id = ANY($3) AND s.accepted_at IS NULL
                    AND s.expires_at > statement_timestamp() AND h.deleted_at IS NULL
+                   AND (s.lease_until IS NULL OR s.lease_until <= statement_timestamp())
                    AND s.next_attempt_at <= statement_timestamp()
                    AND s.last_error_code IS DISTINCT FROM 'legacy_identity'
                    AND s.silicon_id NOT IN (SELECT silicon_id FROM hook_private.ting_outbox
-                       WHERE accepted_at IS NULL AND lease_until > statement_timestamp())
+                       WHERE accepted_at IS NULL AND (lease_until > statement_timestamp()
+                         OR (last_error_code='transport_unavailable' AND expires_at > statement_timestamp()
+                             AND next_attempt_at > statement_timestamp())))
                  ORDER BY array_position($3,s.silicon_id),e.delivery_sequence,s.id
                  LIMIT $1 FOR UPDATE OF s SKIP LOCKED
              ), ordered AS (
@@ -335,6 +342,8 @@ impl PostgresStore {
                      lease_until = LEAST(send.expires_at, clock_timestamp() + $2::bigint * INTERVAL '1 second'),
                      attempts = send.attempts + 1, last_attempt_at = clock_timestamp()
                  FROM ordered WHERE send.id = ordered.id AND ordered.size <= 1048564
+                   AND send.accepted_at IS NULL
+                   AND (send.lease_until IS NULL OR send.lease_until <= statement_timestamp())
                  RETURNING send.id, send.event_id, send.recipient_id, send.observer_subscription_id,
                            send.idempotency_key, send.request_body, send.attempts,
                            send.lease_id, send.lease_until, send.expires_at, ordered.delivery_sequence
@@ -356,9 +365,19 @@ impl PostgresStore {
 
     pub(crate) async fn current_claims(&self, claims: &mut Vec<TingOutboxClaim>) -> Result<()> {
         let leases = sqlx::query_scalar::<_, Uuid>(
-            "SELECT lease_id FROM hook_private.ting_outbox WHERE id=ANY($1)
-               AND accepted_at IS NULL AND lease_until > clock_timestamp() AND expires_at > clock_timestamp()",
-        ).bind(claims.iter().map(|c| c.id).collect::<Vec<_>>()).fetch_all(&self.pool).await?;
+            "WITH current AS MATERIALIZED (
+                SELECT s.id, s.lease_id, h.deleted_at
+                FROM hook_private.ting_outbox s
+                JOIN hook.events e ON e.id=s.event_id JOIN hook.hooks h ON h.id=e.hook_id
+                WHERE s.id=ANY($1) AND s.accepted_at IS NULL
+                  AND s.lease_until > clock_timestamp() AND s.expires_at > clock_timestamp()
+             ), release_deleted AS (
+                UPDATE hook_private.ting_outbox s SET lease_id=NULL, lease_until=NULL
+                FROM current c WHERE s.id=c.id AND s.lease_id=c.lease_id AND c.deleted_at IS NOT NULL
+                  AND c.lease_id=ANY($2)
+             ) SELECT lease_id FROM current WHERE deleted_at IS NULL",
+        ).bind(claims.iter().map(|c| c.id).collect::<Vec<_>>())
+         .bind(claims.iter().map(|c| c.lease_id).collect::<Vec<_>>()).fetch_all(&self.pool).await?;
         claims.retain(|c| leases.contains(&c.lease_id));
         Ok(())
     }
@@ -719,9 +738,13 @@ mod tests {
         let mut transaction = store.pool().begin().await?;
         enqueue_ting(&mut transaction, &event, &silicon, &body("8HV", "k1"), None).await?;
         transaction.commit().await?;
+        let mut claimed = store.claim_ting(10, Duration::from_secs(60)).await?;
+        assert_eq!(claimed.len(), 1);
         sqlx::query("UPDATE hook.hooks SET deleted_at = now()")
             .execute(store.pool())
             .await?;
+        store.current_claims(&mut claimed).await?;
+        assert_eq!(claimed.len(), 0);
         assert!(
             store
                 .claim_ting(10, Duration::from_secs(60))
