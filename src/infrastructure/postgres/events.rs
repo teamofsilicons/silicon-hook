@@ -26,8 +26,8 @@ impl PostgresStore {
     ///
     /// # Errors
     ///
-    /// Returns [`StoreError::NotFound`] when the hook is no longer active or a
-    /// PostgreSQL failure.
+    /// Returns [`StoreError::NotFound`] when the hook is no longer active or
+    /// its address or secret changed since routing, or a PostgreSQL failure.
     pub async fn accept_event(&self, command: AcceptEvent) -> Result<EventRecord, StoreError> {
         let event = if command.observed && command.delivery.is_some() {
             self.accept_with_observers(command).await?

@@ -141,6 +141,70 @@ async fn a_failed_enqueue_rolls_back_the_event_and_its_number() -> Result<()> {
     Ok(())
 }
 
+/// A webhook is routed, then its hook changes before the webhook is saved. It
+/// gets the answer of the hook as it is now, not "no such hook".
+#[tokio::test]
+async fn a_hook_that_changes_before_saving_is_routed_again() -> Result<()> {
+    let ting = StubTing::start().await?;
+    let Some(api) = TestApi::start_with_ting(Some(&ting.url)).await? else {
+        return Ok(());
+    };
+    let (cos, _, _) = setup(&api);
+    let endpoint = open_hook(&api, &cos).await?;
+
+    let new_secret =
+        "UPDATE hook.hooks SET secret_nonce = decode('0102030405060708090a0b0c', 'hex'),
+        encrypted_signing_secret = decode(repeat('ab', 48), 'hex'), encryption_key_id = '1'";
+    let (status, body) = deliver_during(&api, &endpoint, &[new_secret]).await?;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(queued(&api).await?.len(), 1, "saved once");
+
+    let retired = "INSERT INTO hook_private.retired_endpoint_keys (silicon_id, silicon_uuid, endpoint_key, hook_id, retired_at)
+        SELECT silicon_id, silicon_uuid, endpoint_key, id, now() FROM hook.hooks";
+    let new_address = "UPDATE hook.hooks SET endpoint_key = 'ZZZZ9999'";
+    let (status, body) = deliver_during(&api, &endpoint, &[retired, new_address]).await?;
+    assert_eq!(status, StatusCode::GONE, "{body}");
+    assert_eq!(
+        queued(&api).await?.len(),
+        1,
+        "the retired address saved nothing"
+    );
+    Ok(())
+}
+
+/// Delivers a webhook that is routed before `changes` and saved after them.
+async fn deliver_during(
+    api: &TestApi,
+    endpoint: &str,
+    changes: &[&'static str],
+) -> Result<(StatusCode, Value)> {
+    let mut transaction = api.owner.pool().begin().await?;
+    for change in changes {
+        sqlx::query(*change).execute(&mut *transaction).await?;
+    }
+    let commit = async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock')",
+            )
+            .fetch_one(api.owner.pool())
+            .await?
+            {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            anyhow::Ok(())
+        })
+        .await
+        .context("the webhook waits for the hook")??;
+        transaction.commit().await?;
+        anyhow::Ok(())
+    };
+    let (answer, committed) = tokio::join!(api.deliver(endpoint, &[], b"{}"), commit);
+    committed?;
+    answer
+}
+
 #[tokio::test]
 async fn commit_wakes_the_publisher_and_only_a_refused_entry_waits() -> Result<()> {
     let ting = StubTing::start().await?;

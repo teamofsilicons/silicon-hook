@@ -28,6 +28,9 @@ impl HookApplication {
     /// request joins the delivery stream and an unverified one is written to
     /// the blocked log and counted against the address.
     ///
+    /// A hook that changes between routing and saving is routed and verified
+    /// once more, so the sender gets the answer of the hook as it is now.
+    ///
     /// # Errors
     ///
     /// Returns not-found for unknown or inactive endpoints, a retired-endpoint
@@ -37,6 +40,19 @@ impl HookApplication {
         &self,
         command: ReceiveRequestCommand,
     ) -> Result<ReceiveOutcome, ApplicationError> {
+        if let Some(outcome) = self.receive_once(command.clone()).await? {
+            return Ok(outcome);
+        }
+        self.receive_once(command)
+            .await?
+            .ok_or(ApplicationError::NotFound)
+    }
+
+    /// Returns `None`, with nothing saved, when the hook changed after routing.
+    async fn receive_once(
+        &self,
+        command: ReceiveRequestCommand,
+    ) -> Result<Option<ReceiveOutcome>, ApplicationError> {
         let from_trusted_proxy = command.from_trusted_proxy;
         let (hook, now, blocked, public_id, observed) = match self
             .store
@@ -108,7 +124,10 @@ impl HookApplication {
         let request = request.without_authorization();
         match verified {
             Ok(()) => self.accept(hook, request, public_id, observed).await,
-            Err(reason) => self.block(hook, request, reason, from_trusted_proxy).await,
+            Err(reason) => self
+                .block(hook, request, reason, from_trusted_proxy)
+                .await
+                .map(Some),
         }
     }
 
@@ -145,14 +164,15 @@ impl HookApplication {
         request: CapturedRequest,
         public_id: Option<String>,
         observed: bool,
-    ) -> Result<ReceiveOutcome, ApplicationError> {
+    ) -> Result<Option<ReceiveOutcome>, ApplicationError> {
         // Delivery is queued only while Ting is configured and the hook belongs
         // to a Silicon Accounts Silicon (an IAM-era hook not linked yet has
         // nobody to address).
         let delivery = self.ting.as_ref().map(|_| EventDelivery {
             app_id: self.accounts.app_id().to_owned(),
         });
-        self.store
+        match self
+            .store
             .accept_event(AcceptEvent {
                 public_id,
                 observed,
@@ -162,8 +182,11 @@ impl HookApplication {
                 request,
             })
             .await
-            .map(ReceiveOutcome::Accepted)
-            .map_err(map_store_error)
+        {
+            Ok(event) => Ok(Some(ReceiveOutcome::Accepted(event))),
+            Err(StoreError::NotFound { entity: "hook" }) => Ok(None),
+            Err(error) => Err(map_store_error(error)),
+        }
     }
 
     async fn block(
