@@ -81,10 +81,7 @@ pub(super) fn router(state: ApiState, settings: &ServerSettings) -> Router {
         .merge(retired)
         .fallback(handlers::not_found)
         .method_not_allowed_fallback(handlers::method_not_allowed)
-        .layer(axum_middleware::from_fn_with_state(
-            state.clone(),
-            super::scope::scope,
-        ))
+        .layer(axum::Extension(state.clone()))
         .with_state(state)
         .layer(axum_middleware::from_fn(middleware::enforce_api_version))
         .layer(SetSensitiveRequestHeadersLayer::new([

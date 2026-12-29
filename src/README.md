@@ -10,7 +10,7 @@ The server behind Hook: one Rust crate, `silicon-hook`, that builds five program
 | --- | --- |
 | `hook-server` | The one program in the container image: `serve`, `worker` and `migrate` do what the next three programs do. [Hook as pods](../deploy/pods/README.md) explains the differences. |
 | `hook-api` | Receives webhooks, serves the API, and sends accepted events to Ting. |
-| `hook-worker` | Deletes what is past its keeping time. |
+| `hook-worker` | Deletes expired records at startup and every ten minutes. |
 | `hook-migrate` | Creates and updates the database tables. `link-identities` links pre-1.0 identities. |
 | `hook-contract` | For operators: shows or changes the state of an API version. |
 
@@ -49,7 +49,7 @@ and the server also serves it at `/api/openapi.yaml`.
 new ids, new custodians, sign-outs and deleted accounts.
 
 Other addresses: `/healthz` (running), `/readyz` (database, permissions and delivery),
-`/api/version` and `/api/contracts` (API versions).
+`/api/version` and `/api/contracts` (API versions, fixed by the build).
 
 **Several copies run at once** and share only the database. Each event is sent by one copy, one
 worker cleans up at a time, and all copies share one count of lookups at Silicon Accounts

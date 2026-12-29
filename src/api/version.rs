@@ -33,14 +33,7 @@ const MAX_ADVERTISED_VERSIONS: usize = 16;
 /// Returns `400 invalid_api_version_header` for an empty or oversized list
 /// and `406 api_version_unsupported` when no major is shared.
 pub fn negotiate(advertised: Option<&str>) -> Result<&'static str, AppError> {
-    negotiate_available(advertised, SUPPORTED_API_VERSIONS)
-}
-
-/// Selects a supported major whose persisted contract has not sunset.
-pub(super) fn negotiate_available(
-    advertised: Option<&str>,
-    available: &[&'static str],
-) -> Result<&'static str, AppError> {
+    let available = SUPPORTED_API_VERSIONS;
     let Some(advertised) = advertised else {
         return available
             .first()

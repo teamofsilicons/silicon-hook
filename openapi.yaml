@@ -1860,7 +1860,7 @@ components:
             breaking_changes:
               const: new_major
             sunset_after_idle_days:
-              const: 7
+              type: 'null'
             sunset_requires_deprecation:
               const: true
         compatibility_matrix:

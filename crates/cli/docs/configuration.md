@@ -1,5 +1,8 @@
 # Install and configure Hook
 
+The worker checks retention at startup and every ten minutes by default
+(`HOOK_MAINTENANCE_INTERVAL_SECONDS=600`). Reads enforce expiry independently.
+
 ## Install the CLI
 
 ```sh

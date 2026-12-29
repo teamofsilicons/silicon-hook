@@ -71,10 +71,9 @@ pub(super) async fn version() -> Json<VersionResponse> {
 
 /// Unversioned handshake: selects the API major shared with the client.
 pub(super) async fn negotiate_api_version(
-    Extension(state): Extension<ApiState>,
     headers: HeaderMap,
 ) -> Result<(HeaderMap, Json<serde_json::Value>), AppError> {
-    super::contracts::negotiate(&state, &headers).await
+    super::contracts::negotiate(&headers)
 }
 
 pub(super) async fn list_hooks(

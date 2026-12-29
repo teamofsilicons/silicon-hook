@@ -54,33 +54,10 @@ management, history and Ting reference hydration. Run
 `cargo test --workspace --all-targets` and the OpenAPI lint before releasing a
 contract change.
 
-## Deprecation and automatic sunset
+## Versions in this build
 
-A deprecated major sunsets only after **seven complete days with zero
-requests**, measured from the later of its deprecation and its last request. An
-active major never sunsets because it is quiet. Requests restart the idle window;
-a request after the deadline is refused and cannot revive the major. Deprecated
-answers carry a `Deprecation` timestamp and a link to this policy. v1 and v2 are
-sunset in Hook 1.0.
-
-State survives restarts in PostgreSQL. No request content, credential, address or
-account is collected. Hook records no telemetry.
-
-`GET /api/contracts` lists each major's `status`, deprecation and sunset Unix
-timestamps and `delivery_transport`. It does not expose request counters.
-
-## Operator commands
-
-`hook-contract` uses the migration database configuration
-(`HOOK_MIGRATOR_DATABASE_URL`):
-
-```sh
-hook-contract status v3
-hook-contract deprecate v3
-hook-contract activate v3
-```
-
-`deprecate` is idempotent while already deprecated; `activate` restores service
-after an operator resolved compatibility concerns. v1 and v2 stay sunset;
-activating them changes nothing the API serves. Neither action is an HTTP
-endpoint. See [deployment](deployment.md).
+`GET /api/contracts` lists v3 as active and the old IAM majors v1 and v2
+as retired. This is part of the server build. A quiet week never retires a
+version. The idle deadline and timestamps are null. Hook no longer counts
+requests in PostgreSQL. The previous version can still use its tables during
+a rolling release.

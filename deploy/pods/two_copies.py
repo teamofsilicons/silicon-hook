@@ -618,7 +618,8 @@ def killed(copies, ingress, accepted):
 @point("3. two workers clean up together, and one that is killed holds nobody up")
 def workers(settings, ingress, accepted):
     for name, port in (("worker-1", WORKER_1), ("worker-2", WORKER_2)):
-        start(name, ["worker"], {**settings, "HOOK_ENVIRONMENT": "development", "HOOK_BIND_ADDR": f"0.0.0.0:{port}"},
+        start(name, ["worker"], {**settings, "HOOK_ENVIRONMENT": "development", "HOOK_BIND_ADDR": f"0.0.0.0:{port}",
+                                      "HOOK_MAINTENANCE_INTERVAL_SECONDS": "5"},
               memory="128m")
     for name, port in (("worker-1", WORKER_1), ("worker-2", WORKER_2)):
         wait_status(port, "/healthz", 200, name=name)

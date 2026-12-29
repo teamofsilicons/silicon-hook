@@ -912,7 +912,7 @@ impl MaintenanceSettings {
             batches_per_cycle,
             interval: source.bounded_duration_seconds(
                 "HOOK_MAINTENANCE_INTERVAL_SECONDS",
-                5,
+                600,
                 1,
                 86_400,
             )?,

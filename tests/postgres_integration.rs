@@ -1200,6 +1200,29 @@ async fn store_secret(
 }
 
 #[tokio::test]
+async fn version_discovery_and_api_requests_leave_the_catalog_alone() -> Result<()> {
+    let Some(api) = support::api::TestApi::start().await? else {
+        return Ok(());
+    };
+    let pool = api.owner.pool();
+    let counters = || {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COALESCE(sum(request_count),0)::bigint FROM hook_private.contract_versions",
+        )
+        .fetch_one(pool)
+    };
+    let before = counters().await?;
+    for path in ["/api/version", "/api/v3/version", "/api/contracts"] {
+        assert_eq!(
+            api.call(http::Method::GET, path, None, None).await?.0,
+            http::StatusCode::OK
+        );
+    }
+    assert_eq!(counters().await?, before);
+    Ok(())
+}
+
+#[tokio::test]
 async fn concurrent_receipts_share_a_dense_stream_and_coalesce_activity() -> Result<()> {
     let Some(database) = TestDatabase::start().await? else {
         return Ok(());
