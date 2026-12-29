@@ -1,6 +1,6 @@
 # Scripts
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 ## What this is
 
@@ -11,7 +11,7 @@ machine, and checking it from end to end. Hook itself does not use them when it 
 | --- | --- |
 | `bundle-cli-docs.py` | Copies the guides into the CLI. `--check` fails when the copy is old. |
 | `dev-accounts.sh` | Runs Hook on this machine with a local Silicon Accounts (`dev_accounts.py`). |
-| `ting_stub.py` | Stands in for Ting and checks that Hook's proofs are real. |
+| `ting_stub.py` | Checks Hook's proofs and stands in for Ting, including batch sends. |
 | `e2e-accounts.sh` | Checks Hook from end to end with real tokens (`e2e_accounts/`). |
 | `e2e-interface.mjs` | Checks from a browser that a separate website can use Hook's API. |
 | `package-backend.py` | Packs the backend programs for `deploy/native/install.py`. |

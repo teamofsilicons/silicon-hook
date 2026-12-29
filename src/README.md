@@ -1,6 +1,6 @@
 # Hook's backend
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 ## What this is
 
@@ -30,7 +30,8 @@ and the server also serves it at `/api/openapi.yaml`.
 4. A good request is saved in `hook.events`. A bad one goes to `hook.blocked_requests`, and
    its sender gets a strike. Twenty strikes on one hook block that sender for a day.
 5. If delivery is on, the same database transaction also queues a message for Ting.
-   `delivery/publisher.rs` sends the queue and tries again until Ting confirms.
+   Commit wakes `delivery/publisher.rs`. It batches due sends in sequence order
+   and retries unconfirmed entries from PostgreSQL, even after a restart.
 
 **Somebody calls the API** at `/api/v3/...`:
 

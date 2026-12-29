@@ -140,7 +140,7 @@ impl TingSettings {
         let app_id = source.value_or("HOOK_TING_APP_ID", DEFAULT_TING_APP_ID);
         validate_app_id("HOOK_TING_APP_ID", &app_id)?;
         let request_seconds: u64 = source.parse_or("HOOK_TING_TIMEOUT_SECONDS", "10")?;
-        let poll_millis: u64 = source.parse_or("HOOK_TING_POLL_MILLISECONDS", "1000")?;
+        let poll_millis: u64 = source.parse_or("HOOK_TING_POLL_MILLISECONDS", "30000")?;
         if !(1..=15).contains(&request_seconds) {
             return Err(invalid(
                 "HOOK_TING_TIMEOUT_SECONDS",

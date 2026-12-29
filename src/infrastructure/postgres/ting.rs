@@ -285,35 +285,102 @@ impl PostgresStore {
             i64::try_from(lease_duration.as_secs()).map_err(|_| StoreError::NumericRange {
                 field: "lease_duration",
             })?;
-        Ok(sqlx::query_as::<_, TingOutboxClaim>(
-            "WITH due AS (
-                 SELECT send.id
-                 FROM hook_private.ting_outbox AS send
-                 WHERE send.accepted_at IS NULL AND send.expires_at > clock_timestamp()
-                   AND send.next_attempt_at <= clock_timestamp()
-                   AND send.last_error_code IS DISTINCT FROM 'legacy_identity'
-                   AND (send.lease_until IS NULL OR send.lease_until <= clock_timestamp())
-                   AND NOT EXISTS (
-                       SELECT 1 FROM hook.events AS event
-                       JOIN hook.hooks AS hook ON hook.id = event.hook_id
-                       WHERE event.id = send.event_id AND hook.deleted_at IS NOT NULL)
-                 ORDER BY send.next_attempt_at, send.created_at, send.id
-                 FOR UPDATE OF send SKIP LOCKED LIMIT $1
-             )
-             UPDATE hook_private.ting_outbox AS send
-             SET lease_id = gen_random_uuid(),
-                 lease_until = LEAST(send.expires_at, clock_timestamp() + $2::bigint * INTERVAL '1 second'),
-                 attempts = send.attempts + 1,
-                 last_attempt_at = clock_timestamp()
-             FROM due WHERE send.id = due.id
-             RETURNING send.id, send.event_id, send.recipient_id, send.observer_subscription_id,
-                       send.idempotency_key, send.request_body, send.attempts,
-                       send.lease_id, send.lease_until, send.expires_at",
+        // Select whole streams, not individual unlocked rows. A second copy
+        // must not skip the front of a stream while the first is claiming it.
+        let candidates = sqlx::query_scalar::<_, String>(
+            "SELECT s.silicon_id FROM hook_private.ting_outbox s
+             JOIN hook.events e ON e.id=s.event_id JOIN hook.hooks h ON h.id=e.hook_id
+             WHERE s.accepted_at IS NULL AND s.expires_at > statement_timestamp()
+               AND s.last_error_code IS DISTINCT FROM 'legacy_identity' AND h.deleted_at IS NULL
+             GROUP BY s.silicon_id
+             HAVING min(s.next_attempt_at) <= statement_timestamp()
+                AND coalesce(max(s.lease_until), '-infinity') <= statement_timestamp()
+             ORDER BY min(s.next_attempt_at) LIMIT 64",
         )
-        .bind(i64::from(limit))
-        .bind(lease_seconds)
         .fetch_all(&self.pool)
-        .await?)
+        .await?;
+        if candidates.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut tx = self.pool.begin().await?;
+        let streams = sqlx::query_scalar::<_, String>(
+            "SELECT id FROM unnest($1::text[]) AS id
+             WHERE pg_try_advisory_xact_lock(hashtext('hook.publish'),hashtext(id)) LIMIT 16",
+        )
+        .bind(candidates)
+        .fetch_all(&mut *tx)
+        .await?;
+        // Fresh snapshot after taking the locks: a competing transaction
+        // may have installed a lease between selection and acquisition.
+        let claims = sqlx::query_as::<_, TingOutboxClaim>(
+            "WITH due AS MATERIALIZED (
+                 SELECT s.id, e.delivery_sequence, s.silicon_id, s.next_attempt_at,
+                        octet_length(s.request_body) + 1 AS bytes
+                 FROM hook_private.ting_outbox s
+                 JOIN hook.events e ON e.id=s.event_id JOIN hook.hooks h ON h.id=e.hook_id
+                 WHERE s.silicon_id = ANY($3) AND s.accepted_at IS NULL
+                   AND s.expires_at > statement_timestamp() AND h.deleted_at IS NULL
+                   AND s.next_attempt_at <= statement_timestamp()
+                   AND s.last_error_code IS DISTINCT FROM 'legacy_identity'
+                   AND s.silicon_id NOT IN (SELECT silicon_id FROM hook_private.ting_outbox
+                       WHERE accepted_at IS NULL AND lease_until > statement_timestamp())
+                 ORDER BY array_position($3,s.silicon_id),e.delivery_sequence,s.id
+                 LIMIT $1 FOR UPDATE OF s SKIP LOCKED
+             ), ordered AS (
+                 SELECT id, delivery_sequence, sum(bytes) OVER (ORDER BY delivery_sequence,id) AS size
+                 FROM due
+             ), claimed AS (
+                 UPDATE hook_private.ting_outbox AS send
+                 SET lease_id = gen_random_uuid(),
+                     lease_until = LEAST(send.expires_at, clock_timestamp() + $2::bigint * INTERVAL '1 second'),
+                     attempts = send.attempts + 1, last_attempt_at = clock_timestamp()
+                 FROM ordered WHERE send.id = ordered.id AND ordered.size <= 1048564
+                 RETURNING send.id, send.event_id, send.recipient_id, send.observer_subscription_id,
+                           send.idempotency_key, send.request_body, send.attempts,
+                           send.lease_id, send.lease_until, send.expires_at, ordered.delivery_sequence
+             ) SELECT * FROM claimed ORDER BY delivery_sequence,id",
+        )
+        .bind(i64::from(limit)).bind(lease_seconds).bind(streams)
+        .fetch_all(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(claims)
+    }
+
+    pub(crate) async fn next_retry(&self) -> Result<Option<OffsetDateTime>> {
+        Ok(sqlx::query_scalar(
+            "SELECT min(next_attempt_at) FROM hook_private.ting_outbox
+             WHERE accepted_at IS NULL AND next_attempt_at > statement_timestamp()
+               AND next_attempt_at < expires_at AND last_error_code IS DISTINCT FROM 'legacy_identity'",
+        ).fetch_one(&self.pool).await?)
+    }
+
+    pub(crate) async fn current_claims(&self, claims: &mut Vec<TingOutboxClaim>) -> Result<()> {
+        let leases = sqlx::query_scalar::<_, Uuid>(
+            "SELECT lease_id FROM hook_private.ting_outbox WHERE id=ANY($1)
+               AND accepted_at IS NULL AND lease_until > clock_timestamp() AND expires_at > clock_timestamp()",
+        ).bind(claims.iter().map(|c| c.id).collect::<Vec<_>>()).fetch_all(&self.pool).await?;
+        claims.retain(|c| leases.contains(&c.lease_id));
+        Ok(())
+    }
+
+    pub(crate) async fn confirm_sends(
+        &self,
+        accepted: &[(Uuid, Uuid, String, bool)],
+    ) -> Result<()> {
+        if !accepted.is_empty() {
+            sqlx::query(
+                "UPDATE hook_private.ting_outbox s SET accepted_at=clock_timestamp(),
+                    ting_id=a.ting_id, silent=a.silent, lease_id=NULL, lease_until=NULL, last_error_code=NULL
+                 FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::bool[]) a(id,lease_id,ting_id,silent)
+                 WHERE s.id=a.id AND s.lease_id=a.lease_id AND s.accepted_at IS NULL
+                   AND s.lease_until > clock_timestamp() AND s.expires_at > clock_timestamp()",
+            ).bind(accepted.iter().map(|a| a.0).collect::<Vec<_>>())
+             .bind(accepted.iter().map(|a| a.1).collect::<Vec<_>>())
+             .bind(accepted.iter().map(|a| &a.2).collect::<Vec<_>>())
+             .bind(accepted.iter().map(|a| a.3).collect::<Vec<_>>())
+             .execute(&self.pool).await?;
+        }
+        Ok(())
     }
 
     /// Checks that a leased send is still current: not accepted, not expired,

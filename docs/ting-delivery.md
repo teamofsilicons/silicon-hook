@@ -14,7 +14,7 @@ event for 14 days, and Silicons read them with `hook events` or the history API.
 | `SILICON_TING_BACKEND_URL` | Ting's backend. Unset: delivery is off. Plain `http` only for loopback. |
 | `HOOK_TING_APP_ID` | Ting's app id at Silicon Accounts: every proof Hook presents to Ting is issued for this app (default `ting`; never Hook's own id). |
 | `HOOK_TING_TIMEOUT_SECONDS` | Deadline for one call to Ting, 1 to 15 seconds (default 10). |
-| `HOOK_TING_POLL_MILLISECONDS` | How often the publisher looks for queued sends, 100 to 30000 ms (default 1000). |
+| `HOOK_TING_POLL_MILLISECONDS` | Recovery scan interval, 100 to 30000 ms (default 30000). |
 
 With `SILICON_TING_BACKEND_URL` unset, Hook queues nothing (so turning delivery on later
 does not flood Silicons with old events), logs that delivery is off at startup,
@@ -55,7 +55,12 @@ request per send.
 1. Hook verifies the provider's signature, then stores the original request and
    the exact outgoing Ting request in one transaction. The provider hears
    `webhook.ok` only after the commit.
-2. The publisher sends each queued notification with a fresh proof, retrying with
+2. Commit wakes this copy's publisher. It also checks PostgreSQL on startup,
+   at retry time and every 30 seconds by default. A dead copy's leases expire
+   after 90 seconds. Up to four calls run together. Each Silicon has one sender
+   at a time, in sequence order. Ting accepts up to 100 entries per batch and
+   answers each separately. A refused entry waits for its own retry.
+   The publisher sends each queued notification with a valid proof, retrying with
    the same bytes and the same producer key
    (`hook:{event id}:{sha256(recipient uuid)}`) until Ting confirms it stored the
    send. An uncertain result never creates a second notification. Temporary

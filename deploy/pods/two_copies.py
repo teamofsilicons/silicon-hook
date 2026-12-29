@@ -601,7 +601,7 @@ def killed(copies, ingress, accepted):
     waiting = "SELECT count(*) FROM hook_private.ting_outbox WHERE accepted_at IS NULL"
     left = int(answer(waiting))
     copies()
-    # Another copy takes over a send only when its reservation of three minutes is over.
+    # Another copy takes over a send only when its reservation is over.
     wait_for(lambda: answer(waiting) == "0", 240, lambda: f"{answer(waiting)} sends still wait")
     sent = {name: received()["by_key"][name] for name in unknown}
     check(all(counts["bodies"] == 1 for counts in sent.values()), f"a repeated send has another content: {sent}")

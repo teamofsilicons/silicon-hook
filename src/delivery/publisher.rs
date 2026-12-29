@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use futures::{StreamExt as _, stream::FuturesUnordered};
 use time::OffsetDateTime;
 use tokio::{sync::watch, time::Instant};
 
@@ -33,48 +34,48 @@ impl Publisher {
     /// Returns storage failures. Uncertain external outcomes stay retryable
     /// with the same persisted bytes and producer key.
     pub async fn publish_one(&self) -> Result<bool, StoreError> {
-        let Some(claim) = self
-            .store
-            .claim_ting(1, Duration::from_secs(180))
-            .await?
-            .pop()
-        else {
+        let claims = self.store.claim_ting(1, LEASE).await?;
+        if claims.is_empty() {
             return Ok(false);
-        };
-        if !self.store.ting_claim_is_current(&claim).await? {
-            return Ok(true);
         }
-        let result =
-            tokio::time::timeout(Duration::from_secs(60), self.ting.send(&claim.request_body))
-                .await
-                .unwrap_or(Err(DeliveryError::Ting(TingError::Transport)));
-        match result {
-            Ok(accepted) => {
-                self.store
-                    .complete_ting(&claim, &accepted.id, accepted.silent)
-                    .await?;
-            }
-            Err(DeliveryError::Proof(_)) => {
-                // The adapter logged why and paused further proof requests.
-                self.retry(&claim, TingSendFailure::ProofUnavailable, FIRST_PROOF_PAUSE)
-                    .await?;
-            }
-            Err(DeliveryError::ProofPaused { retry_in, .. }) => {
-                self.retry(
-                    &claim,
-                    TingSendFailure::ProofUnavailable,
-                    retry_in.max(FIRST_PROOF_PAUSE),
-                )
-                .await?;
-            }
-            Err(DeliveryError::Ting(error)) => {
-                let delay = error
-                    .retry_after()
-                    .unwrap_or_else(|| retry_delay(claim.attempts, error.retryable()));
-                self.retry(&claim, failure(&error), delay).await?;
-            }
-        }
+        self.publish(claims).await?;
         Ok(true)
+    }
+
+    async fn publish(&self, mut claims: Vec<TingOutboxClaim>) -> Result<(), StoreError> {
+        self.store.current_claims(&mut claims).await?;
+        if claims.is_empty() {
+            return Ok(());
+        }
+        let bodies = claims
+            .iter()
+            .map(|c| c.request_body.as_slice())
+            .collect::<Vec<_>>();
+        let result = tokio::time::timeout(Duration::from_secs(60), self.ting.send_many(&bodies))
+            .await
+            .unwrap_or(Err(DeliveryError::Ting(TingError::Transport)));
+        let mut accepted = Vec::new();
+        for (index, claim) in claims.iter().enumerate() {
+            let (reason, delay) = match &result {
+                Ok(entries) => match &entries[index] {
+                    Ok(answer) => {
+                        accepted.push((claim.id, claim.lease_id, answer.id.clone(), answer.silent));
+                        continue;
+                    }
+                    Err(error) => retry_policy(claim, error),
+                },
+                Err(DeliveryError::Proof(_)) => {
+                    (TingSendFailure::ProofUnavailable, FIRST_PROOF_PAUSE)
+                }
+                Err(DeliveryError::ProofPaused { retry_in, .. }) => (
+                    TingSendFailure::ProofUnavailable,
+                    (*retry_in).max(FIRST_PROOF_PAUSE),
+                ),
+                Err(DeliveryError::Ting(error)) => retry_policy(claim, error),
+            };
+            self.retry(claim, reason, delay).await?;
+        }
+        self.store.confirm_sends(&accepted).await
     }
 
     async fn retry(
@@ -90,6 +91,13 @@ impl Publisher {
             .await?;
         Ok(())
     }
+}
+
+fn retry_policy(claim: &TingOutboxClaim, error: &TingError) -> (TingSendFailure, Duration) {
+    let delay = error
+        .retry_after()
+        .unwrap_or_else(|| retry_delay(claim.attempts, error.retryable()));
+    (failure(error), delay.max(Duration::from_secs(1)))
 }
 
 fn retry_delay(attempts: i64, transient: bool) -> Duration {
@@ -147,35 +155,71 @@ pub async fn run(
     readiness: Readiness,
     mut stop: watch::Receiver<Option<Instant>>,
 ) {
-    let mut ticks = tokio::time::interval(interval);
-    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut sends = FuturesUnordered::new();
+    let mut wake = Instant::now();
+    let mut draining = false;
     loop {
+        if draining && stop.borrow().is_none_or(|end| Instant::now() >= end) {
+            break;
+        }
         tokio::select! {
             biased;
-            () = stopped(&mut stop) => break,
-            _ = ticks.tick() => {
-                if readiness.is_proven() || readiness.check().await.is_ok() {
-                    while stop.borrow().is_none() && publish(&publisher).await {}
+            () = stopped(&mut stop), if !draining => {
+                draining = true;
+                wake = Instant::now();
+                continue;
+            }
+            Some(result) = sends.next(), if !sends.is_empty() => log_error(result),
+            () = publisher.store.publications.notified(), if sends.len() < 4 => (),
+            () = tokio::time::sleep_until(wake), if sends.len() < 4 => (),
+        }
+        if !readiness.is_proven() && (draining || readiness.check().await.is_err()) {
+            if draining {
+                break;
+            }
+            wake = Instant::now() + interval;
+            continue;
+        }
+        match publisher.store.claim_ting(100, LEASE).await {
+            Ok(claims) if !claims.is_empty() => {
+                sends.push(publisher.publish(claims));
+                wake = Instant::now();
+            }
+            Ok(_) if draining && sends.is_empty() => break,
+            Ok(_) => {
+                let retry = publisher
+                    .store
+                    .next_retry()
+                    .await
+                    .unwrap_or_default()
+                    .map(|at| {
+                        Duration::try_from(at - OffsetDateTime::now_utc()).unwrap_or_default()
+                    });
+                wake = Instant::now() + retry.unwrap_or(interval).min(interval);
+            }
+            Err(error) => {
+                log_error(Err(error));
+                if draining {
+                    break;
                 }
+                wake = Instant::now() + interval;
             }
         }
     }
-    let last_start = *stop.borrow();
-    while readiness.is_proven()
-        && last_start.is_some_and(|last_start| Instant::now() < last_start)
-        && publish(&publisher).await
-    {}
+    while let Some(result) = sends.next().await {
+        log_error(result);
+    }
 }
 
-/// Publishes one claim and says whether there may be another.
-async fn publish(publisher: &Publisher) -> bool {
-    publisher.publish_one().await.unwrap_or_else(|error| {
+const LEASE: Duration = Duration::from_secs(90);
+
+fn log_error(result: Result<(), StoreError>) {
+    if let Err(error) = result {
         tracing::warn!(
             error_code = error.diagnostic_code(),
             "Ting publication storage unavailable"
         );
-        false
-    })
+    }
 }
 
 async fn stopped(stop: &mut watch::Receiver<Option<Instant>>) {

@@ -54,8 +54,19 @@ impl StubTing {
                 answer
             }
         };
+        let muted = Arc::clone(&mute);
         let app = Router::new()
             .route("/v1/tings", post(take))
+            .route(
+                "/v1/tings/batch",
+                post(move |state, headers, body| async move {
+                    let answer = batch(&state, &headers, body);
+                    while muted.load(Ordering::SeqCst) {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                    answer
+                }),
+            )
             .route("/v1/subscriptions", post(subscribe))
             .route("/v1/sent/query", post(query))
             .with_state(calls.clone());
@@ -79,6 +90,65 @@ impl StubTing {
             },
         )
     }
+}
+
+fn batch(state: &State<Calls>, headers: &HeaderMap, Json(batch): Json<Value>) -> Json<Value> {
+    record(&state.0, "batch", headers, &batch);
+    let mut results = Vec::new();
+    for body in batch["tings"].as_array().into_iter().flatten() {
+        let (_, Json(accepted)) = send(state, headers, &Json(body.clone()));
+        results.push(
+            if body["data"]["data"]["metadata"]["delivery_sequence"] == 3
+                && batch["tings"]
+                    .as_array()
+                    .is_some_and(|items| items.len() == 6)
+            {
+                json!({"status":403, "error":{"code":"permission_denied"}})
+            } else {
+                json!({"status":202, "ting":accepted})
+            },
+        );
+    }
+    Json(json!({"results":results}))
+}
+
+#[tokio::test]
+async fn commit_wakes_the_publisher_and_only_a_refused_entry_waits() -> Result<()> {
+    let ting = StubTing::start().await?;
+    let Some(api) = TestApi::start_with_ting(Some(&ting.url)).await? else {
+        return Ok(());
+    };
+    let (cos, _, _) = setup(&api);
+    deliver_many(&api, &cos, 6).await?;
+    let (_stop, stopping) = watch::channel(None);
+    let running = run_copy(&api, &ting, &api_readiness(&api), stopping)?;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while ting.calls("send").len() < 6 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+    assert_eq!(ting.calls("batch").len(), 1);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    deliver_many(&api, &cos, 1).await?;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while ting.calls("send").len() < 7 || queued(&api).await?.len() != 1 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        anyhow::Ok(())
+    })
+    .await??;
+    running.abort();
+    let sequences: Vec<_> = ting
+        .calls("send")
+        .iter()
+        .map(|(_, b)| b["data"]["data"]["metadata"]["delivery_sequence"].clone())
+        .collect();
+    assert_eq!(json!(sequences), json!([1, 2, 3, 4, 5, 6, 7]));
+    let refused: Vec<i64> = sqlx::query_scalar("SELECT delivery_sequence FROM hook.events e JOIN hook_private.ting_outbox o ON e.id=o.event_id WHERE last_error_code='consent_required'")
+        .fetch_all(api.owner.pool()).await?;
+    assert_eq!(refused, vec![3]);
+    Ok(())
 }
 
 /// Records a call and returns its number among calls to the same path.
@@ -419,16 +489,21 @@ async fn two_copies_send_every_event_exactly_once_with_their_own_proofs() -> Res
         }
         anyhow::Ok(sent)
     };
-    let (first, second) = tokio::join!(
-        work(another_copy(&api, &ting)?),
-        work(another_copy(&api, &ting)?)
-    );
+    let first_copy = another_copy(&api, &ting)?;
+    let second_copy = another_copy(&api, &ting)?;
+    // A single Silicon has only one active sender at a time. Hand the
+    // stream over once before the two copies compete for the rest.
+    assert!(first_copy.publish_one().await?);
+    assert!(second_copy.publish_one().await?);
+    let (first, second) = tokio::join!(work(first_copy), work(second_copy));
     let (first, second) = (first?, second?);
-    assert_eq!(first + second, 24);
-    assert!(first > 0 && second > 0, "both worked: {first} and {second}");
+    assert_eq!(first + second + 2, 24);
     let sends = ting.calls("send");
     assert_eq!(sends.len(), 24);
     assert_eq!(keys(&sends).len(), 24, "no event twice");
+    for (i, (_, send)) in sends.iter().enumerate() {
+        assert_eq!(send["data"]["data"]["metadata"]["delivery_sequence"], i + 1);
+    }
     assert_eq!(queued(&api).await?, vec![]);
     let proofs = api.accounts.proofs();
     assert_eq!(proofs.len(), 2, "one proof for each copy: {proofs:?}");

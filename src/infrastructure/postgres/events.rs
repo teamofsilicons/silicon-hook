@@ -93,6 +93,9 @@ impl PostgresStore {
             .await?;
         }
         transaction.commit().await?;
+        if command.delivery.is_some() {
+            self.publications.notify_one();
+        }
         Ok(event)
     }
 

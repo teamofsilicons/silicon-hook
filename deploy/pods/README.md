@@ -1,6 +1,6 @@
 # Hook as pods
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 ## What this is
 
@@ -160,8 +160,8 @@ deletes old records on its own, so start it only on a copy that may lose them.
 - `migrate` of an older version leaves a newer database alone, its rights included.
 - Hook 1.1.4 and older are not ready with a database that has migration 22 or later. Going back that
   far needs the database it had before.
-- Each copy drains the currently due sends on every `HOOK_TING_POLL_MILLISECONDS` check (one second by
-  default). PostgreSQL leases keep several copies from sending one event twice.
+- Each copy sends on commit and scans for missed work every 30 seconds by default.
+  PostgreSQL leases serialize batches per Silicon. Retries keep the same producer keys.
 - `/readyz` checks everything until it is right once. After that it only asks whether the database
   answers. It never asks Accounts or Ting.
 - If the load balancer needs longer than 5 seconds to notice a stopping copy, raise
